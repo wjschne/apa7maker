@@ -32,6 +32,7 @@ offered:
   general/abstract: abstract
   general/keywords: keywords
   general/floatsintext: floatsintext
+  general/table-spacing: table-spacing
   general/numbered-lines: numbered-lines
   general/linenumber-font: linenumber-font
   general/bibliography: bibliography

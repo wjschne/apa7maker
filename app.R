@@ -90,6 +90,7 @@ owned_fields <- c(
   "nocite",
   "masked-citations",
   "floatsintext",
+  "table-spacing",
   "numbered-lines",
   "mask",
   "no-ampersand-parenthetical",
@@ -599,6 +600,21 @@ ui <- page_fluid(
           value = TRUE,
           width = "100%"
         ),
+        selectInput(
+          "table-spacing",
+          label = tooltip(
+            trigger = list("Spacing of a table's rows", bs_icon("info-circle")),
+            "APA lets a table body be single, one-and-a-half or double spaced. Left as the mode's own, a table takes the body's double spacing, except in journal and document modes, whose tables are single spaced. A table that flextable or gt writes keeps the spacing that package gives it."
+          ),
+          choices = c(
+            `The mode's own` = "",
+            Single = "single",
+            `One and a half` = "onehalf",
+            Double = "double"
+          ),
+          selected = "",
+          width = "100%"
+        ),
         checkboxInput(
           "numbered-lines",
           label = tooltip(
@@ -1015,7 +1031,7 @@ ui <- page_fluid(
             tags$div(
               tooltip(
                 trigger = list("Leading", bs_icon("info-circle")),
-                "The space between the lines of a paragraph, and between one paragraph and the next, as Typst measures it: from the bottom of one line to the top of the next. The 18pt of manuscript mode is double spacing for 12pt type. Any Typst length works."
+                "The space between the lines of a paragraph, and between one paragraph and the next, as Typst measures it: from the bottom of one line to the top of the next. The 16pt of manuscript mode is 24pt on the page, double spacing for 12pt type. Any Typst length works."
               ),
               class = "col-5"
             ),
@@ -1023,7 +1039,7 @@ ui <- page_fluid(
               textInput(
                 "leading",
                 label = NULL,
-                placeholder = "Default: 18pt (man, stu, thesis)",
+                placeholder = "Default: 16pt (man, stu), 18pt (thesis)",
                 width = "100%"
               ),
               class = "col-3"
@@ -2021,7 +2037,29 @@ server <- function(input, output, session) {
                           value = thesis_mode)
     }
   })
-  
+
+  # the mode's own tab ----
+  #
+  # Three of the five modes have a tab of options to themselves, and the tab
+  # a reader wants next is the one for the mode they have just picked.
+  # Manuscript and the LaTeX style document have no tab of their own, so for
+  # those the tabset is left where it is. The abbreviations are here as well
+  # because an imported document may be written with them.
+  observeEvent(input$documentmode, {
+    tab <- c(
+      journal = "tb-journal",
+      jou = "tb-journal",
+      student = "tb-student",
+      stu = "tb-student",
+      thesis = "tb-dissertation"
+    )[input$documentmode]
+    if (!is.na(tab)) {
+      updateTabsetPanel(session = session,
+                        inputId = "modeoptions",
+                        selected = unname(tab))
+    }
+  })
+
   # add committee member----
   observeEvent(input$addCommittee, {
     current <- input$gd_committee_data
@@ -2328,6 +2366,9 @@ server <- function(input, output, session) {
       shorttitle = ifempty(input$shorttitle),
       bibliography = ifempty(input$bibliography),
       floatsintext = input$floatsintext,
+      # Left as the mode's own, the field is not written and apaquarto takes
+      # the body's spacing (single in journal and document modes).
+      `table-spacing` = ifempty(input$`table-spacing`),
       `numbered-lines` = input$`numbered-lines`,
       mask = input$mask,
       `no-ampersand-parenthetical` = input$`no-ampersand-parenthetical`,
@@ -3346,7 +3387,7 @@ server <- function(input, output, session) {
                            value = v)
       }
     }
-    for (fd in c("papersize", "pdf-standard")) {
+    for (fd in c("papersize", "pdf-standard", "table-spacing")) {
       v <- from_anywhere(fd)
       if (!is.null(v)) {
         updateSelectInput(session = session,
