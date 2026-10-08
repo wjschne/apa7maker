@@ -1,0 +1,242 @@
+# Which of apaquarto's documented options this app offers, and where.
+#
+# dev/check-options.R reads apaquarto's options.yml against this file and
+# says what has drifted:
+#
+#   * an option apaquarto documents that is in neither list here, which is
+#     one the app has yet to catch up with;
+#   * an entry here for an option apaquarto no longer documents;
+#   * an input named here that app.R does not define, which is an entry that
+#     went stale when the app was rearranged;
+#   * a field the extension declares in _extension.yml that options.yml has
+#     never documented, which is a gap in apaquarto's own documentation
+#     rather than in the app.
+#
+# The key is the option's group and name as options.yml writes them, because
+# a bare name is not unique: `thesis/submitted-to` is who the work is
+# submitted to, and `language-thesis/thesis-submitted-to` is the wording of
+# the line above it on the title page.
+#
+# Under `offered`, the value is the input that drives the option --- the
+# column of an editable table for the ones that are filled in a grid, and
+# the checkbox group `suppress` for the whole suppress- family. Where an
+# option is driven by more than one input, name the one a reader would look
+# for; the others are beside it in app.R.
+#
+# Under `not-offered`, the value is why the app leaves the option alone.
+
+offered:
+  # General Options
+  general/title: title
+  general/shorttitle: shorttitle
+  general/abstract: abstract
+  general/keywords: keywords
+  general/floatsintext: floatsintext
+  general/numbered-lines: numbered-lines
+  general/linenumber-font: linenumber-font
+  general/bibliography: bibliography
+  general/mask: mask
+  general/masked-citations: masked-citations
+  general/suppress-title-page: suppress
+  general/meta-analysis: meta-analysis
+  general/no-ampersand-parenthetical: no-ampersand-parenthetical
+  general/impact-statement: impact-statement
+  general/supplemental-materials: supplemental-materials
+  general/word-count: word-count
+  general/draft-date: draft-date
+  general/mainfont: mainfont
+  general/monofont: monofont
+  general/papersize: papersize
+  general/margin: margin
+  general/geometry: geometry
+
+  # Affiliations, which are filled in the affiliation table
+  affiliations/name: affiliation_name
+  affiliations/department: affiliation_department
+  affiliations/group: affiliation_group
+  affiliations/address: affiliation_address
+  affiliations/city: affiliation_city
+  affiliations/region: affiliation_region
+  affiliations/country: affiliation_country
+  affiliations/postal-code: affiliation_postal_code
+
+  # The author note
+  author-note-status/affiliation-change: affiliation-change
+  author-note-status/deceased: deceased-note
+  author-note-disclosures/study-registration: study-registration
+  author-note-disclosures/data-sharing: data-sharing
+  author-note-disclosures/related-report: related-report
+  author-note-disclosures/conflict-of-interest: conflict-of-interest
+  author-note-disclosures/financial-support: financial-support
+  author-note-disclosures/gratitude: gratitude
+  author-note-disclosures/authorship-agreements: author-agreements
+
+  # .docx and typst
+  docx-typst/blank-lines-above-title: blank-lines-above-title
+  docx-typst/blank-lines-above-author-note: blank-lines-above-author-note
+  docx-typst/author-note-columns: author-note-columns
+  docx-typst/leading: leading
+  docx-typst/spacing: spacing
+  docx-typst/cols: cols
+
+  # .pdf
+  pdf/documentmode: documentmode
+  pdf/fontsize: fontsize
+  pdf/papersize: papersize
+  pdf/first-page: first-page
+
+  # Dissertations and theses
+  thesis/type: thesis-type
+  thesis/submitted-to: thesis-submitted-to
+  thesis/degree: thesis-degree
+  thesis/date: thesis-date
+  thesis/copyright: thesis-copyright
+  thesis/dedication: dedication
+  thesis/acknowledgments: acknowledgments
+  thesis/committee: committee_name
+  thesis/title-margin: thesis-title-margin
+
+  # The words of a dissertation's front matter
+  language-thesis/thesis-article: language-thesis-article
+  language-thesis/thesis-submitted-to: language-thesis-submitted-to
+  language-thesis/thesis-fulfillment: language-thesis-fulfillment
+  language-thesis/thesis-requirements: language-thesis-requirements
+  language-thesis/thesis-by: language-thesis-by
+  language-thesis/thesis-committee: language-thesis-committee
+  language-thesis/thesis-copyright: language-thesis-copyright
+  language-thesis/thesis-copyright-by: language-thesis-copyright-by
+  language-thesis/thesis-rights-reserved: language-thesis-rights-reserved
+  language-thesis/thesis-abstract: language-thesis-abstract
+  language-thesis/thesis-dedication: language-thesis-dedication
+  language-thesis/thesis-acknowledgments: language-thesis-acknowledgments
+  language-thesis/thesis-contents: language-thesis-contents
+  language-thesis/thesis-page-column: language-thesis-page-column
+  language-thesis/thesis-chapter-column: language-thesis-chapter-column
+  language-thesis/thesis-chapter-label: language-thesis-chapter-label
+  language-thesis/thesis-appendices: language-thesis-appendices
+
+  # Tables of contents, figures and tables
+  contents/list-of-contents: list-of-contents
+  contents/list-of-figures: list-of-figures
+  contents/list-of-tables: list-of-tables
+
+  # The colour a link takes
+  link-colours/linkcolor: linkcolor
+  link-colours/urlcolor: urlcolor
+  link-colours/citecolor: citecolor
+  link-colours/filecolor: filecolor
+  link-colours/toccolor: toccolor
+
+  # Suppressing an element, all of them one checkbox group
+  suppress/suppress-title-page: suppress
+  suppress/suppress-title: suppress
+  suppress/suppress-short-title: suppress
+  suppress/suppress-author: suppress
+  suppress/suppress-affiliation: suppress
+  suppress/suppress-author-note: suppress
+  suppress/suppress-orcid: suppress
+  suppress/suppress-status-change-paragraph: suppress
+  suppress/suppress-disclosures-paragraph: suppress
+  suppress/suppress-credit-statement: suppress
+  suppress/suppress-corresponding-paragraph: suppress
+  suppress/suppress-corresponding-group: suppress
+  suppress/suppress-corresponding-department: suppress
+  suppress/suppress-corresponding-affiliation-name: suppress
+  suppress/suppress-corresponding-address: suppress
+  suppress/suppress-corresponding-city: suppress
+  suppress/suppress-corresponding-region: suppress
+  suppress/suppress-corresponding-postal-code: suppress
+  suppress/suppress-corresponding-country: suppress
+  suppress/suppress-corresponding-email: suppress
+  suppress/suppress-abstract: suppress
+  suppress/suppress-impact-statement: suppress
+  suppress/suppress-keywords: suppress
+  suppress/suppress-supplemental-materials: suppress
+  suppress/suppress-title-introduction: suppress
+
+  # apaquarto's own words
+  language-apaquarto/citation-last-author-separator: citation-last-author-separator
+  language-apaquarto/citation-masked-author: citation-masked-author
+  language-apaquarto/citation-masked-date: citation-masked-date
+  language-apaquarto/citation-masked-title: citation-masked-title
+  language-apaquarto/email: email
+  language-apaquarto/figure-table-note: figure-table-note
+  language-apaquarto/title-block-author-note: title-block-author-note
+  language-apaquarto/title-block-correspondence-note: title-block-correspondence-note
+  language-apaquarto/title-block-role-introduction: title-block-role-introduction
+  language-apaquarto/title-impact-statement: title-impact-statement
+  language-apaquarto/title-supplemental-materials: title-supplemental-materials
+  language-apaquarto/title-word-count: title-word-count
+  language-apaquarto/references-meta-analysis: references-meta-analysis
+  language-apaquarto/figure-panel: figure-panel
+  language-apaquarto/journal-volume: language-journal-volume
+  language-apaquarto/journal-issue: language-journal-issue
+  language-apaquarto/section-title-introduction: section-title-introduction
+
+  # Quarto's own words
+  language-quarto/section-title-abstract: language-section-title-abstract
+  language-quarto/section-title-references: language-section-title-references
+  language-quarto/section-title-appendices: language-section-title-appendices
+  language-quarto/title-block-keywords: language-title-block-keywords
+  language-quarto/crossref-fig-title: language-crossref-fig-title
+  language-quarto/crossref-tbl-title: language-crossref-tbl-title
+  language-quarto/crossref-apx-prefix: language-crossref-apx-prefix
+  language-quarto/crossref-eq-prefix: language-crossref-eq-prefix
+  language-quarto/crossref-lof-title: language-crossref-lof-title
+  language-quarto/crossref-lot-title: language-crossref-lot-title
+  language-quarto/toc-title-document: language-toc-title-document
+
+not-offered:
+  affiliations/id: >
+    The app numbers the affiliations itself and writes each one out under
+    the author it belongs to, so a document it writes never names one by
+    id. An imported document that does is read and renumbered.
+
+# Fields the app writes that apaquarto's options.yml does not document, with
+# what is known about each. The checker lists these under the extension's
+# own fields so that a gap in the documentation is as visible as a gap in
+# the app.
+undocumented-but-written:
+  suppress-title-page-number: >
+    Declared in _extension.yml and offered in the suppress checkbox group,
+    but nothing in apaquarto reads it: it was added to _extension.yml in May
+    2024 with the rest of the suppress- family and never given a filter or a
+    template of its own. Ticking it does nothing. Either apaquarto grows a
+    consumer for it, or it comes out of _extension.yml and out of the
+    checkbox group here.
+  list-of-illustrations: >
+    The list for a float a document declares for itself, offered beside the
+    other three content lists.
+  keep-introduction-heading: >
+    Keeps a level-one Introduction heading that apaquarto would take out.
+  notebook-view: >
+    Restores the .html Source: link and its preview page.
+  pdf-standard: >
+    The screen-reader standard the .pdf is built to.
+  nocite: >
+    Pandoc's, for a reference cited nowhere in the text.
+  toc-depth: >
+    Quarto's, read by list-of-contents since apaquarto 6.0.1.
+  course: Student mode. Mentioned in options.yml, but without an entry of its own.
+  professor: Student mode. Mentioned in options.yml, but without an entry of its own.
+  duedate: Student mode. Mentioned in options.yml, but without an entry of its own.
+  note: Student mode. Mentioned in options.yml, but without an entry of its own.
+  journal: >
+    The masthead of journal mode: title, logo, year, volume, issue, pages,
+    url, issn, copyrightnotice and copyrighttext. options.yml describes an
+    older shape of this block, without an entry per field.
+
+# Quarto's own options that _extension.yml sets a default for. They are not
+# apaquarto's to document, so the checker passes over them rather than
+# reporting them as a gap in options.yml every time it runs.
+quarto-defaults:
+  - cap-location
+  - citeproc
+  - csl
+  - fig-cap-location
+  - fig-height
+  - fig-width
+  - link-citations
+  - number-depth
+  - tbl-cap-location
+  - toc

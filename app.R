@@ -101,6 +101,12 @@ owned_fields <- c(
   "mainfont",
   "monofont",
   "linenumber-font",
+  "margin",
+  "geometry",
+  "draft-date",
+  "leading",
+  "spacing",
+  "cols",
   "keep-introduction-heading",
   "toc-depth",
   "linkcolor",
@@ -268,6 +274,146 @@ ifempty <- function(x) {
   x
 }
 
+# A margin field read back out of a document, as the boxes the Margins panel
+# shows: `all` and the six sides. The inverse of margin_value, so that a
+# document goes back out as it came in --- a map whose x and y agree is what
+# the "all sides" box writes, so it is what that box reads.
+#
+# A document written by hand may carry a bare length or a `rest` key, which
+# apaquarto's own lua reads although quarto's schema refuses them. Both are
+# read into the "all sides" box, from which they are written back in a form
+# that renders.
+margin_boxes <- function(value) {
+  empty <- as.list(stats::setNames(
+    rep("", 7),
+    c("all", "x", "y", "top", "bottom", "left", "right")
+  ))
+  if (is.null(value)) {
+    return(empty)
+  }
+  if (!is.list(value)) {
+    value <- list(x = value, y = value)
+  }
+  if (!is.null(value$rest)) {
+    value$x <- ornull(value$x, value$rest)
+    value$y <- ornull(value$y, value$rest)
+  }
+  if (!is.null(value$x) && identical(value$x, value$y)) {
+    empty$all <- as.character(value$x)
+    value$x <- NULL
+    value$y <- NULL
+  }
+  for (side in c("x", "y", "top", "bottom", "left", "right")) {
+    if (!is.null(value[[side]])) {
+      empty[[side]] <- as.character(value[[side]])
+    }
+  }
+  empty
+}
+
+# A margin field, as a map of the sides that differ from the mode's own:
+# `x` for left and right, `y` for top and bottom, and each side by its own
+# name, the more particular key winning.
+#
+# The "all sides" box is written as `x` and `y` together rather than as one
+# length. apaquarto's own lua reads a bare length, and reads a `rest` key as
+# well, but neither survives the trip: quarto validates the front matter
+# against its schema before any filter runs, and refuses `margin: 1in` ("is
+# of type string") and `margin: {rest: 1in}` ("property name rest is
+# invalid") alike. x and y are the widest pair the schema allows.
+margin_value <- function(all, sides) {
+  sides <- lapply(sides, ifempty)
+  sides[lapply(sides, length) == 0] <- NULL
+  all <- ifempty(all)
+  if (!is.null(all)) {
+    # The pair the "all sides" box stands for, where a box of its own has
+    # not already set it.
+    for (pair in c("x", "y")) {
+      if (is.null(sides[[pair]])) {
+        sides[[pair]] <- all
+      }
+    }
+  }
+  if (length(sides) == 0) {
+    return(NULL)
+  }
+  # A side of its own beside x or y is the more particular of the two, and
+  # both are kept: quarto, typst and apaquarto's lua all lay the pair down
+  # first and the side over it. Written in that order so that the file reads
+  # the way it is resolved.
+  order <- c("x", "y", "top", "bottom", "left", "right")
+  sides[order[order %in% names(sides)]]
+}
+
+# The words apaquarto and Quarto set in English, so that a document written
+# in another language can give its own. Each row is one key written under
+# `language`: `key` is the yaml key, and `default` is what is used when the
+# document says nothing, shown as the box's placeholder so that a box left
+# empty plainly means "leave this as it is".
+#
+# The input is the key behind `language-`, because several of these words
+# share a name with a field that means something else: `thesis-submitted-to`
+# is the wording of a line on the title page, while the Dissertation tab's
+# input of that name is who the work is submitted to. Two inputs of one name
+# is one input as far as the browser is concerned, and the second silently
+# takes the first one's value.
+#
+# A new word is a row here and a row in dev/options-coverage.yml, and
+# nothing else: the UI, the writer and the import all read these tables.
+language_word_input_id <- function(key) {
+  paste0("language-", key)
+}
+
+language_word_inputs <- function(words) {
+  lapply(seq_len(nrow(words)), function(i) {
+    textInput(
+      inputId = language_word_input_id(words$key[i]),
+      label = words$label[i],
+      placeholder = paste0("Default: ", words$default[i]),
+      width = "100%"
+    )
+  })
+}
+
+# Quarto's own translation keys, which apaquarto sets in title case or
+# otherwise leans on.
+quarto_words <- tibble::tribble(
+  ~key, ~label, ~default,
+  "section-title-abstract", "Abstract heading", "Abstract",
+  "section-title-references", "References heading", "References",
+  "section-title-appendices", "The appendices as a group", "Appendices",
+  "title-block-keywords", "Keywords label", "Keywords",
+  "crossref-fig-title", "Figure prefix", "Figure",
+  "crossref-tbl-title", "Table prefix", "Table",
+  "crossref-apx-prefix", "Appendix prefix", "Appendix",
+  "crossref-eq-prefix", "Equation prefix", "Equation",
+  "crossref-lof-title", "List of figures heading", "List of Figures",
+  "crossref-lot-title", "List of tables heading", "List of Tables",
+  "toc-title-document", "Table of contents heading", "Table of Contents"
+)
+
+# The front matter of a dissertation, which apaquarto sets out line by line.
+thesis_words <- tibble::tribble(
+  ~key, ~label, ~default,
+  "thesis-article", "The article before the kind of work", "A",
+  "thesis-submitted-to", "Submitted-to line", "Submitted to",
+  "thesis-fulfillment", "First line above the degree", "In Partial Fulfillment",
+  "thesis-requirements", "Second line above the degree", "of the Requirements for the Degree",
+  "thesis-by", "Before the author's name", "by",
+  "thesis-committee", "Above the committee", "Examining Committee Members:",
+  "thesis-copyright", "The word for copyright", "Copyright",
+  "thesis-copyright-by", "Before the name on the copyright page", "by",
+  "thesis-rights-reserved", "The reservation of rights", "All Rights Reserved",
+  "thesis-abstract", "Abstract heading", "ABSTRACT",
+  "thesis-dedication", "Dedication heading", "DEDICATION",
+  "thesis-acknowledgments", "Acknowledgments heading", "ACKNOWLEDGMENTS",
+  "thesis-contents", "Contents heading", "TABLE OF CONTENTS",
+  "thesis-page-column", "The page column of the contents", "Page",
+  "thesis-chapter-column", "The chapter column of the contents", "CHAPTER",
+  "thesis-chapter-label", "Above each chapter heading", "CHAPTER",
+  "thesis-appendices", "The appendices in the contents", "APPENDICES"
+)
+
 my_css <- tags$head(tags$style(
   HTML(
     ".btn-left {margin-left: 15px}
@@ -286,7 +432,14 @@ my_css <- tags$head(tags$style(
       }
     .inline-input .form-group .form-control {
         width: 40%;
-      }"
+    }
+    #upload {
+    display: block;
+    visibility: hidden;
+    width: 0;
+    height: 0;
+}
+    "
   )
 ))
 
@@ -306,7 +459,7 @@ ui <- page_fluid(
     ## title/general ----
     nav_panel(
       title = "Title and Authors",
-      fileInput("importqmd", "Import file (optional)", accept = ".qmd"),
+      fileInput(inputId = "importqmd", "Import file (optional)", accept = ".qmd"),
       panel(
         heading = "Title",
         status = "primary",
@@ -459,6 +612,85 @@ ui <- page_fluid(
           trigger = list("Keep the Introduction heading", bs_icon("info-circle")),
           "A level-one heading reading Introduction at the start of the body is taken out, because APA does not label the introduction. Tick this to keep it."
         )),
+        ## Draft date ----
+        fluidRow(
+          column(
+            5,
+            checkboxInput(
+              "draft-date-show",
+              label = tooltip(
+                trigger = list("Mark as a draft", bs_icon("info-circle")),
+                "A date under the author's name on the title page. Left empty, the box beside this one gives the date of the render."
+              ),
+              value = FALSE,
+              width = "100%"
+            )
+          ),
+          column(
+            7,
+            textInput(
+              "draft-date",
+              label = "Draft Date",
+              width = "100%",
+              placeholder = "Default: the date of the render"
+            )
+          )
+        ),
+        ## Margins ----
+        panel(
+          heading = "Margins",
+          p(
+            "One length for all four sides, or a side at a time. A side left",
+            " empty keeps the document mode's own margin. Write a length the",
+            " way LaTeX and Typst both read it — ",
+            tags$code("1in"),
+            ", ",
+            tags$code("2.5cm"),
+            ", ",
+            tags$code("25mm"),
+            " or ",
+            tags$code("72pt"),
+            "."
+          ),
+          fluidRow(
+            column(
+              3,
+              textInput(
+                "margin",
+                tooltip(
+                  trigger = list("All sides", bs_icon("info-circle")),
+                  "Filled in, this is written on its own and the boxes below are left out."
+                ),
+                width = "100%",
+                placeholder = "Default: 1in"
+              )
+            ),
+            column(3, textInput("margin-x", "Left and right", width = "100%")),
+            column(3, textInput("margin-y", "Top and bottom", width = "100%"))
+          ),
+          fluidRow(
+            column(3, textInput("margin-left", "Left", width = "100%")),
+            column(3, textInput("margin-right", "Right", width = "100%")),
+            column(3, textInput("margin-top", "Top", width = "100%")),
+            column(3, textInput("margin-bottom", "Bottom", width = "100%"))
+          ),
+          selectizeInput(
+            inputId = "geometry",
+            label = tooltip(
+              trigger = list("LaTeX geometry options", bs_icon("info-circle")),
+              "The .pdf only, and seldom needed: anything the geometry package can do that the margins above cannot, such as includehead or footskip. Written after the margins, so where both name a side this one wins. Enter each option."
+            ),
+            width = "100%",
+            multiple = TRUE,
+            choices = character(0),
+            selected = NULL,
+            options = list(
+              'plugins' = list('remove_button'),
+              'create' = TRUE,
+              'persist' = TRUE
+            )
+          )
+        ),
         ## Citations ----
         panel(
           heading = "Citations and References",
@@ -777,6 +1009,76 @@ ui <- page_fluid(
             tags$div("", class = "col-1 border-primary text-center"),
             tags$div("", class = "col-1 border-primary text-center"),
             tags$div(icon("check"), class = "col-1 border-primary text-center")
+          ),
+          tags$div(
+            class = "row align-items-center border-bottom p-1",
+            tags$div(
+              tooltip(
+                trigger = list("Leading", bs_icon("info-circle")),
+                "The space between the lines of a paragraph, and between one paragraph and the next, as Typst measures it: from the bottom of one line to the top of the next. The 18pt of manuscript mode is double spacing for 12pt type. Any Typst length works."
+              ),
+              class = "col-5"
+            ),
+            tags$div(
+              textInput(
+                "leading",
+                label = NULL,
+                placeholder = "Default: 18pt (man, stu, thesis)",
+                width = "100%"
+              ),
+              class = "col-3"
+            ),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div(icon("check"), class = "col-1 text-center")
+          ),
+          tags$div(
+            class = "row align-items-center border-bottom p-1",
+            tags$div(
+              tooltip(
+                trigger = list("Block spacing", bs_icon("info-circle")),
+                "The space above and below a block quotation, a list, a figure, a table or a code block. Left empty while Leading is set, it takes the Leading."
+              ),
+              class = "col-5"
+            ),
+            tags$div(
+              textInput(
+                "spacing",
+                label = NULL,
+                placeholder = "Default: the leading",
+                width = "100%"
+              ),
+              class = "col-3"
+            ),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div(icon("check"), class = "col-1 text-center")
+          ),
+          tags$div(
+            class = "row align-items-center border-bottom p-1",
+            tags$div(
+              tooltip(
+                trigger = list("Columns in the body", bs_icon("info-circle")),
+                "How many columns the body is set in. Journal mode sets two; 1 puts a journal article in a single column. The masthead and the title block span the page either way."
+              ),
+              class = "col-5"
+            ),
+            tags$div(
+              selectInput(
+                "cols",
+                label = NULL,
+                choices = c(`The mode's own` = "", `1` = "1", `2` = "2"),
+                selected = "",
+                width = "100%"
+              ),
+              class = "col-3"
+            ),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div("", class = "col-1 text-center"),
+            tags$div(icon("check"), class = "col-1 text-center")
           ),
           tags$div(
             class = "row align-items-center border-bottom p-1",
@@ -1115,6 +1417,35 @@ ui <- page_fluid(
               "Leave the copyright page out",
               value = FALSE,
               width = "100%"
+            ),
+            tags$h5("Title page margins", style = "margin-top: 12px"),
+            p(
+              "The title page alone. A side left empty keeps its inch, and the",
+              " other pages take the document's margins from the ",
+              tags$strong("Format Options"),
+              " tab."
+            ),
+            fluidRow(
+              column(
+                3,
+                textInput(
+                  "thesis-title-margin",
+                  tooltip(
+                    trigger = list("All sides", bs_icon("info-circle")),
+                    "Filled in, this is written on its own and the boxes beside it are left out."
+                  ),
+                  width = "100%",
+                  placeholder = "Default: 1in"
+                )
+              ),
+              column(3, textInput("thesis-title-margin-x", "Left and right", width = "100%")),
+              column(3, textInput("thesis-title-margin-y", "Top and bottom", width = "100%"))
+            ),
+            fluidRow(
+              column(3, textInput("thesis-title-margin-left", "Left", width = "100%")),
+              column(3, textInput("thesis-title-margin-right", "Right", width = "100%")),
+              column(3, textInput("thesis-title-margin-top", "Top", width = "100%")),
+              column(3, textInput("thesis-title-margin-bottom", "Bottom", width = "100%"))
             )
           ),
           panel(
@@ -1279,6 +1610,12 @@ ui <- page_fluid(
         width = "100%"
       ),
       textInput(
+        "citation-masked-title",
+        "Replacement phrase for the title in masked citations",
+        placeholder = "Default: Masked Title",
+        width = "100%"
+      ),
+      textInput(
         "title-block-author-note",
         "The heading of the author note",
         placeholder = "Default: Author Note",
@@ -1288,6 +1625,15 @@ ui <- page_fluid(
         "title-block-correspondence-note",
         "Correspondence introduction",
         placeholder = "Default: Correspondence concerning this article should be addressed to",
+        width = "100%"
+      ),
+      textInput(
+        "email",
+        tooltip(
+          trigger = list("The word for an email address", bs_icon("info-circle")),
+          "The label before the corresponding author's address in the correspondence note."
+        ),
+        placeholder = "Default: Email",
         width = "100%"
       ),
       textInput(
@@ -1370,6 +1716,36 @@ ui <- page_fluid(
         ),
         placeholder = "Default: Note",
         width = "100%"
+      ),
+      checkboxInput(
+        "translate-wording",
+        label = tooltip(
+          trigger = list(
+            "Translate the rest of the wording",
+            bs_icon("info-circle")
+          ),
+          "Quarto's own headings and prefixes, and the lines of a dissertation's front matter. Quarto already translates most of these for the primary language above, so these boxes are for a word it has got wrong or has not got at all. A box left empty changes nothing."
+        ),
+        value = FALSE,
+        width = "100%"
+      ),
+      conditionalPanel(
+        condition = "input['translate-wording'] == true",
+        accordion(
+          open = FALSE,
+          accordion_panel(
+            "Quarto's Headings and Prefixes",
+            language_word_inputs(quarto_words)
+          ),
+          accordion_panel(
+            "A Dissertation's Front Matter",
+            p(
+              "Used in Thesis/Dissertation mode only.",
+              " A line left empty is set in English."
+            ),
+            language_word_inputs(thesis_words)
+          )
+        )
       )
     )
   ),
@@ -2023,6 +2399,34 @@ server <- function(input, output, session) {
     doc_list$mainfont <- ifempty(input$mainfont)
     doc_list$monofont <- ifempty(input$monofont)
     doc_list$`linenumber-font` <- ifempty(input$`linenumber-font`)
+
+    # The margins, which every format reads, and the geometry options, which
+    # the .pdf alone reads and which are written after them so that where
+    # both name a side the geometry option wins.
+    doc_list$margin <- margin_value(
+      input$margin,
+      list(
+        x = input$`margin-x`,
+        y = input$`margin-y`,
+        top = input$`margin-top`,
+        bottom = input$`margin-bottom`,
+        left = input$`margin-left`,
+        right = input$`margin-right`
+      )
+    )
+    doc_list$geometry <- ifempty(input$geometry)
+
+    # A date under the author's name, for marking a draft. Ticked with the
+    # box beside it left empty, apaquarto writes the date of the render.
+    if (isTRUE(input$`draft-date-show`)) {
+      doc_list$`draft-date` <- ornull(ifempty(input$`draft-date`), TRUE)
+    }
+
+    # typst's own spacing, which the other three formats ignore.
+    doc_list$leading <- ifempty(input$leading)
+    doc_list$spacing <- ifempty(input$spacing)
+    doc_list$cols <- whole(ifempty(input$cols))
+
     if (isTRUE(input$`keep-introduction-heading`)) {
       doc_list$`keep-introduction-heading` <- TRUE
     }
@@ -2108,7 +2512,18 @@ server <- function(input, output, session) {
         degree = ifempty(input$`thesis-degree`),
         date = ifempty(input$`thesis-date`),
         copyright = ifempty(input$`thesis-copyright`),
-        committee = l_committee
+        committee = l_committee,
+        `title-margin` = margin_value(
+          input$`thesis-title-margin`,
+          list(
+            x = input$`thesis-title-margin-x`,
+            y = input$`thesis-title-margin-y`,
+            top = input$`thesis-title-margin-top`,
+            bottom = input$`thesis-title-margin-bottom`,
+            left = input$`thesis-title-margin-left`,
+            right = input$`thesis-title-margin-right`
+          )
+        )
       )
       if (isTRUE(input$`thesis-copyright-suppress`)) {
         thesis$copyright <- FALSE
@@ -2140,7 +2555,17 @@ server <- function(input, output, session) {
     language$`figure-table-note` <- ifempty(input$`figure-table-note`)
     language$`journal-volume` <- ifempty(input$`language-journal-volume`)
     language$`journal-issue` <- ifempty(input$`language-journal-issue`)
-    
+    # Added in apaquarto 7
+    language$email <- ifempty(input$email)
+    language$`citation-masked-title` <- ifempty(input$`citation-masked-title`)
+
+    # Quarto's own words and a dissertation's front matter, from the tables
+    # the Language tab builds its boxes out of. A box left empty is left out,
+    # so the wording stays apaquarto's.
+    for (key in c(quarto_words$key, thesis_words$key)) {
+      language[[key]] <- ifempty(input[[language_word_input_id(key)]])
+    }
+
     language[lapply(language, length) == 0] <- NULL
     if (length(language) > 0) {
       doc_list$language <- language
@@ -2929,7 +3354,96 @@ server <- function(input, output, session) {
                           selected = v)
       }
     }
-    
+
+    ## the margins, which margin_boxes turns back into the boxes the Margins
+    ## panel shows
+    fill_margin <- function(value, prefix) {
+      if (is.null(value)) {
+        return(invisible(NULL))
+      }
+      boxes <- margin_boxes(value)
+      for (side in names(boxes)) {
+        updateTextInput(
+          session = session,
+          inputId = if (side == "all")
+            prefix
+          else
+            paste0(prefix, "-", side),
+          value = boxes[[side]]
+        )
+      }
+    }
+    fill_margin(from_anywhere("margin"), "margin")
+    fill_margin(purrr::pluck(fm, "thesis", "title-margin"), "thesis-title-margin")
+
+    ## the geometry options, which may be one option or a list of them
+    geometry <- from_anywhere("geometry")
+    if (!is.null(geometry)) {
+      geometry <- as.character(unlist(geometry))
+      updateSelectizeInput(
+        session = session,
+        inputId = "geometry",
+        choices = geometry,
+        selected = geometry
+      )
+    }
+
+    ## the draft date, which is either a date of its own or a bare true
+    draft_date <- from_anywhere("draft-date")
+    if (!is.null(draft_date)) {
+      updateCheckboxInput(session = session,
+                          inputId = "draft-date-show",
+                          value = is_yes(draft_date) || !is.logical(draft_date))
+      updateTextInput(
+        session = session,
+        inputId = "draft-date",
+        value = if (is.logical(draft_date))
+          ""
+        else
+          as.character(draft_date)
+      )
+    }
+
+    ## typst's own spacing
+    for (fd in c("leading", "spacing")) {
+      updateTextInput(session = session,
+                      inputId = fd,
+                      value = from_anywhere(fd))
+    }
+    cols <- from_anywhere("cols")
+    if (!is.null(cols)) {
+      updateSelectInput(session = session,
+                        inputId = "cols",
+                        selected = as.character(cols))
+    }
+
+    ## the words of the language block, read straight from it rather than
+    ## from the top level: `email` and several of the thesis lines share a
+    ## name with a field that means something else elsewhere in the document.
+    for (fd in c("email", "citation-masked-title")) {
+      updateTextInput(
+        session = session,
+        inputId = fd,
+        value = ornull(as.character(purrr::pluck(fm, "language", fd)), "")
+      )
+    }
+    translated <- FALSE
+    for (key in c(quarto_words$key, thesis_words$key)) {
+      v <- purrr::pluck(fm, "language", key)
+      updateTextInput(
+        session = session,
+        inputId = language_word_input_id(key),
+        value = ornull(as.character(v), "")
+      )
+      if (!is.null(v)) {
+        translated <- TRUE
+      }
+    }
+    # The panel these sit in is shut unless the document has something in it.
+    updateCheckboxInput(session = session,
+                        inputId = "translate-wording",
+                        value = translated)
+
     d_author <<- tibble(
       author_name = map(fm$author, "name") |>
         map_chr(\(x) {
