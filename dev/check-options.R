@@ -12,6 +12,22 @@
 #   2. in the ledger, not documented --- apaquarto dropped or renamed one
 #   3. named in the ledger, missing from app.R --- the ledger went stale
 #   4. declared by the extension, not documented --- a gap in options.yml
+#   5. changed since the app last caught up with it --- apaquarto changed
+#      what an option does, or its default, and the app may not know
+#
+# Group 5 is what the first three cannot see: an option that keeps its name
+# and changes its meaning. dev/options-reviewed.yml holds, for every option
+# the ledger accounts for, a fingerprint of its entry in options.yml and of
+# its default in _extension.yml as they stood when the app was last brought
+# into step with it. apaquarto's rule is that a change to what an option does
+# or to its default changes its entry in options.yml too (dev/CONVENTIONS.md
+# there), so a changed fingerprint is the cue to look at the option again.
+# Once the app has caught up, record the fingerprints as they now stand:
+#
+#     Rscript dev/check-options.R --reviewed=suppress/suppress-author-note
+#     Rscript dev/check-options.R --reviewed=all
+#
+# --reviewed takes keys as the report prints them, comma-separated.
 #
 # Run it from anywhere:
 #
@@ -100,15 +116,40 @@ documented_options <- function(path) {
       call. = FALSE
     )
   })
-  keys <- character(0)
+  entries <- list()
   for (group in names(groups)) {
     for (entry in groups[[group]]) {
       if (!is.null(entry$name)) {
-        keys <- c(keys, paste0(group, "/", entry$name))
+        entries[[paste0(group, "/", entry$name)]] <- entry
       }
     }
   }
-  keys
+  entries
+}
+
+# The defaults the extension declares for every format, by name.
+declared_defaults <- function(path) {
+  extension <- tryCatch(yaml::read_yaml(path), error = function(e) NULL)
+  common <- tryCatch(extension$contributes$formats$common, error = function(e) NULL)
+  if (!is.list(common)) list() else common
+}
+
+# A short fingerprint of an option as apaquarto documents and declares it:
+# its whole entry in options.yml (the description, and a default or type
+# where it gives one) and its default in _extension.yml, or the absence of
+# one. Runs of white space count as one, so that rewrapping a description
+# does not count as a change. No package is needed for the hash: md5sum
+# reads a file, so the text is written to one.
+fingerprint <- function(entry, default) {
+  text <- paste(
+    yaml::as.yaml(entry),
+    "default:", if (is.null(default)) "(none)" else yaml::as.yaml(default)
+  )
+  text <- gsub("[[:space:]]+", " ", text)
+  file <- tempfile()
+  on.exit(unlink(file))
+  writeLines(enc2utf8(text), file, useBytes = TRUE)
+  substr(unname(tools::md5sum(file)), 1, 8)
 }
 
 # The fields the extension declares for every format, which is the nearest
@@ -124,8 +165,13 @@ declared_fields <- function(path) {
 }
 
 src <- apaquarto_sources()
-documented <- documented_options(src$options)
+entries <- documented_options(src$options)
+documented <- names(entries)
 declared <- declared_fields(src$extension)
+defaults <- declared_defaults(src$extension)
+current_prints <- vapply(documented, function(key) {
+  fingerprint(entries[[key]], defaults[[sub("^[^/]+/", "", key)]])
+}, character(1))
 
 ledger_path <- file.path(repo, "dev", "options-coverage.yml")
 ledger <- yaml::read_yaml(ledger_path)
@@ -168,6 +214,44 @@ unknown_inputs <- unique(offered[!vapply(offered, has_input, logical(1))])
 documented_names <- unique(sub("^[^/]+/", "", documented))
 undocumented <- setdiff(declared, c(documented_names, known_undocumented))
 
+# 5: what has changed since the app last caught up with it, among the
+# options the ledger accounts for and apaquarto still documents.
+reviewed_path <- file.path(repo, "dev", "options-reviewed.yml")
+reviewed <- if (file.exists(reviewed_path)) yaml::read_yaml(reviewed_path) else list()
+if (is.null(reviewed)) reviewed <- list()
+watched <- intersect(accounted, documented)
+
+# --reviewed records the fingerprints as they stand now, for the keys named
+# or for all of them, and the check then runs against what it recorded.
+asked <- arg_value("--reviewed")
+if (!is.null(asked)) {
+  keys <- if (identical(asked, "all")) watched else trimws(strsplit(asked, ",")[[1]])
+  unknown <- setdiff(keys, watched)
+  if (length(unknown)) {
+    stop("Not an option the ledger accounts for: ",
+         paste(unknown, collapse = ", "), call. = FALSE)
+  }
+  for (key in keys) reviewed[[key]] <- unname(current_prints[[key]])
+  reviewed <- reviewed[sort(names(reviewed))]
+  writeLines(c(
+    "# How apaquarto documented and declared each option when apa7maker was",
+    "# last brought into step with it: a fingerprint of its entry in",
+    "# options.yml and of its default in _extension.yml. Written by",
+    "# dev/check-options.R --reviewed; see the head of that script.",
+    "",
+    # Quoted: a fingerprint of all digits, or digits round an e, is a
+    # number to yaml, and would never match again.
+    sprintf("%s: \"%s\"", names(reviewed), unlist(reviewed))
+  ), reviewed_path, useBytes = TRUE)
+  cat("Recorded ", length(keys), " fingerprint", if (length(keys) != 1) "s",
+      " in dev/options-reviewed.yml.\n\n", sep = "")
+}
+
+never_reviewed <- setdiff(watched, names(reviewed))
+changed <- watched[vapply(watched, function(key) {
+  !is.null(reviewed[[key]]) && !identical(reviewed[[key]], current_prints[[key]])
+}, logical(1))]
+
 say <- function(...) cat(..., "\n", sep = "")
 bullet <- function(x) if (length(x)) say("    ", paste(sort(x), collapse = "\n    "))
 
@@ -198,6 +282,35 @@ if (length(unknown_inputs)) {
   problems <- problems + length(unknown_inputs)
   say("Named in the ledger, not found in app.R (", length(unknown_inputs), "):")
   bullet(unknown_inputs)
+  say("")
+}
+
+if (length(changed)) {
+  problems <- problems + length(changed)
+  say("Changed in apaquarto since the app last caught up with it (",
+      length(changed), "):")
+  for (key in sort(changed)) {
+    entry <- entries[[key]]
+    default <- defaults[[sub("^[^/]+/", "", key)]]
+    say("    ", key, "  (input: ", if (key %in% names(offered)) offered[[key]]
+        else "not offered", ")")
+    if (!is.null(entry$description)) {
+      text <- strwrap(gsub("[[:space:]]+", " ", entry$description), 68)
+      say("        ", paste(text, collapse = "\n        "))
+    }
+    say("        _extension.yml default: ",
+        if (is.null(default)) "none" else format(default))
+  }
+  say("  Bring the app into step, then record it with --reviewed=<key>.")
+  say("")
+}
+
+if (length(never_reviewed)) {
+  problems <- problems + length(never_reviewed)
+  say("Accounted for in the ledger, no fingerprint recorded (",
+      length(never_reviewed), "):")
+  bullet(never_reviewed)
+  say("  Record them with --reviewed=<key> once the app handles them.")
   say("")
 }
 

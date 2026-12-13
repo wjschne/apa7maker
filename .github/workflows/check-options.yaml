@@ -1,0 +1,60 @@
+# Says when apa7maker has fallen behind apaquarto.
+#
+# dev/check-options.R compares the options the app offers
+# (dev/options-coverage.yml) and how apaquarto documented each one when the
+# app last caught up with it (dev/options-reviewed.yml) with apaquarto's
+# options.yml and _extension.yml as they stand on its main branch. It fails
+# when apaquarto has added or dropped an option the app does not account
+# for, or changed what one does or its default, so that a change made in
+# apaquarto shows up here as a failed run rather than waiting to be noticed.
+#
+# Weekly, since a change in apaquarto does not trigger anything here; on any
+# push that touches the app or the ledger; and by hand.
+
+name: Check options against apaquarto
+
+on:
+  schedule:
+    # Mondays, early UTC, after apaquarto's own weekly run.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "app.R"
+      - "dev/**"
+      - ".github/workflows/check-options.yaml"
+  pull_request:
+    paths:
+      - "app.R"
+      - "dev/**"
+      - ".github/workflows/check-options.yaml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out apaquarto
+        uses: actions/checkout@v4
+        with:
+          repository: wjschne/apaquarto
+          path: apaquarto-main
+          sparse-checkout: |
+            options.yml
+            _extensions/apaquarto/_extension.yml
+          sparse-checkout-cone-mode: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install yaml
+        shell: Rscript {0}
+        run: install.packages("yaml")
+
+      - name: Compare with apaquarto
+        env:
+          APAQUARTO_DIR: ${{ github.workspace }}/apaquarto-main
+        run: Rscript dev/check-options.R --offline
