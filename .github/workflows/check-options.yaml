@@ -5,7 +5,9 @@
 # app last caught up with it (dev/options-reviewed.yml) with apaquarto's
 # options.yml and _extension.yml as they stand on its main branch. It fails
 # when apaquarto has added or dropped an option the app does not account
-# for, or changed what one does or its default, so that a change made in
+# for, or changed what one does or its default, or changed the reference
+# document the app's .docx is built on (www/apaquarto.docx, compared with
+# apaquarto's own byte for byte), so that a change made in
 # apaquarto shows up here as a failed run rather than waiting to be noticed.
 #
 # Weekly, since a change in apaquarto does not trigger anything here; on any
@@ -23,11 +25,13 @@ on:
     paths:
       - "app.R"
       - "dev/**"
+      - "www/apaquarto.docx"
       - ".github/workflows/check-options.yaml"
   pull_request:
     paths:
       - "app.R"
       - "dev/**"
+      - "www/apaquarto.docx"
       - ".github/workflows/check-options.yaml"
 
 jobs:
@@ -44,6 +48,7 @@ jobs:
           sparse-checkout: |
             options.yml
             _extensions/apaquarto/_extension.yml
+            _extensions/apaquarto/apaquarto.docx
           sparse-checkout-cone-mode: false
 
       - uses: r-lib/actions/setup-r@v2

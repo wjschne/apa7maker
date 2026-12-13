@@ -34,16 +34,17 @@ mytheme <- create_theme(
 
 conflict_prefer("page", "bslib", "utils", quiet = TRUE)
 conflict_prefer_all("dplyr", c("base", "stats"), quiet = TRUE)
-# set_grid_theme(
-#   row.even.background = "#ddebf7",
-#   cell.normal.border = "#9bc2e6",
-#   cell.normal.showVerticalBorder = TRUE,
-#   cell.normal.showHorizontalBorder = TRUE,
-#   cell.header.background = "#2679ab",
-#   cell.header.text = "#FFF",
-#   cell.selectedHeader.background = "#2679ab",
-#   cell.focused.border = "#2679ab",
-# )
+set_grid_theme(
+  # row.even.background = "#f0f3f5",
+  cell.normal.border = "#f0f3f5",
+  cell.normal.showVerticalBorder = TRUE,
+  cell.normal.showHorizontalBorder = TRUE,
+  cell.header.background = "#1f6187",
+  cell.header.text = "#FFF",
+  cell.normal.text = "#333333",
+  cell.selectedHeader.background = "#1f6187",
+  cell.focused.border = "#1f6187",
+)
 # A count, written as a whole number. A numericInput hands back a double, and
 # yaml::as.yaml writes that as 2.0, which quarto reads as a number but which
 # reads oddly in a file a person is meant to edit.
@@ -415,6 +416,373 @@ thesis_words <- tibble::tribble(
   "thesis-appendices", "The appendices in the contents", "APPENDICES"
 )
 
+# ---- a .docx for people who will not use Quarto -------------------------
+#
+# www/apaquarto.docx is apaquarto's own reference document: a blank APA
+# paper with every APA style defined, letter paper, inch margins, and the
+# running head and page numbers wired up. Quarto fills its body in from a
+# .qmd; here the app fills the same body in itself, so that somebody who
+# only wants a Word file to type into can have one without installing
+# anything.
+#
+# What this cannot carry is whatever apaquarto's lua filters do while pandoc
+# runs: citations and the reference list, markdown written in the body,
+# figures, tables, cross references, and the options applied at render time.
+# The .qmd is still the way to those.
+#
+# The styles and the order of the parts are not guessed at. A document was
+# rendered in each mode and read back, and what follows writes the same
+# paragraphs in the same styles.
+
+# The heading skeleton the document opens with, as level and heading. The
+# same skeleton the .qmd gets, so that the two come out the same shape.
+apa_skeleton <- function(mode) {
+  if (identical(mode, "thesis")) {
+    list(
+      c(1, "Introduction"),
+      c(2, "Background"),
+      c(2, "Statement of the Problem"),
+      c(1, "Review of the Literature"),
+      c(1, "Method"),
+      c(2, "Participants"),
+      c(2, "Measures"),
+      c(2, "Procedure"),
+      c(1, "Results"),
+      c(1, "Discussion"),
+      c(2, "Limitations and Future Directions"),
+      c(2, "Conclusion")
+    )
+  } else {
+    list(
+      c(2, "Section in Introduction"),
+      c(2, "Another Section in Introduction"),
+      c(1, "Method"),
+      c(2, "Participants"),
+      c(2, "Measures"),
+      c(2, "Procedure"),
+      c(1, "Results"),
+      c(1, "Discussion"),
+      c(2, "Limitations and Future Directions"),
+      c(2, "Conclusion")
+    )
+  }
+}
+
+# A centred block whose lines are broken inside one paragraph, which is how
+# apaquarto sets the blocks of a dissertation title page.
+docx_centred <- function(lines, bold = FALSE) {
+  lines <- lines[!is.na(lines) & nzchar(lines)]
+  if (length(lines) == 0) {
+    return(NULL)
+  }
+  fmt <- officer::fp_text(bold = bold)
+  runs <- list()
+  for (i in seq_along(lines)) {
+    if (i > 1) {
+      runs[[length(runs) + 1]] <- officer::run_linebreak()
+    }
+    runs[[length(runs) + 1]] <- officer::ftext(lines[i], prop = fmt)
+  }
+  do.call(officer::fpar,
+          c(runs, list(fp_p = officer::fp_par(text.align = "center"))))
+}
+
+# The author line, "Name<sup>1</sup> and Name<sup>2</sup>", and under it one
+# numbered line per affiliation. When nobody has an affiliation the numbers
+# are left off altogether.
+docx_author_block <- function(authors, affiliations) {
+  sup <- officer::fp_text(vertical.align = "superscript")
+  numbered <- length(affiliations) > 0 &&
+    any(vapply(authors, \(a) length(a$affiliation) > 0, logical(1)))
+  runs <- list()
+  for (i in seq_along(authors)) {
+    if (i > 1) {
+      runs[[length(runs) + 1]] <- officer::ftext(
+        if (i == length(authors)) " and " else ", "
+      )
+    }
+    runs[[length(runs) + 1]] <- officer::ftext(authors[[i]]$name)
+    if (numbered && length(authors[[i]]$affiliation) > 0) {
+      runs[[length(runs) + 1]] <- officer::ftext(
+        paste(authors[[i]]$affiliation, collapse = ","), prop = sup)
+    }
+  }
+  list(
+    line = do.call(officer::fpar, runs),
+    affiliations = lapply(seq_along(affiliations), function(i) {
+      if (numbered) {
+        officer::fpar(officer::ftext(as.character(i), prop = sup),
+                      officer::ftext(affiliations[i]))
+      } else {
+        officer::fpar(officer::ftext(affiliations[i]))
+      }
+    })
+  )
+}
+
+# The ORCID icon, drawn at the size apaquarto draws it (4.23mm). A .png and
+# not the extension's .svg: officer needs rsvg to put an svg into a .docx,
+# and rsvg is not in the webR repository the browser build installs from.
+orcid_icon_file <- "www/orcid.png"
+
+# One line in the author note for each author who gave an ORCID: the name,
+# the icon, and the ORCID as a link, which is the order apaquarto sets them
+# in (frontmatter.lua, orcid_lines). An ORCID pasted in as a whole address
+# is read as the identifier it ends with.
+docx_orcid_lines <- function(meta) {
+  if (isTRUE(meta$mask) || isTRUE(meta$suppress_orcid)) {
+    return(list())
+  }
+  # fp_text_lite writes only what it is given, so the run keeps Body Text's
+  # font and size and takes nothing but the colour and the underline.
+  link <- officer::fp_text_lite(color = "#0000FF", underlined = TRUE)
+  out <- list()
+  for (a in meta$authors) {
+    id <- ifempty(a$orcid)
+    if (is.null(id)) next
+    id <- sub("^.*orcid\\.org/", "", trimws(id[1]))
+    url <- paste0("https://orcid.org/", id)
+    runs <- list(officer::ftext(a$name), officer::ftext(" "))
+    if (file.exists(orcid_icon_file)) {
+      runs <- c(runs, list(
+        officer::external_img(orcid_icon_file, width = 1 / 6, height = 1 / 6),
+        officer::ftext(" ")))
+    }
+    runs <- c(runs, list(
+      officer::hyperlink_ftext(href = url, text = url, prop = link)))
+    out[[length(out) + 1]] <- do.call(officer::fpar, runs)
+  }
+  out
+}
+
+# Manuscript and student share a title page; student adds the course, the
+# professor, the due date and the student note under the affiliations.
+docx_manuscript_front <- function(d, meta) {
+  # The blank lines above the title.
+  d <- officer::body_add_par(d, "", style = "First Paragraph")
+  d <- officer::body_add_par(d, "", style = "Body Text")
+
+  d <- officer::body_add_par(d, meta$title, style = "Apa Unlisted Heading 1")
+  d <- officer::body_add_par(d, "", style = "Author")
+
+  block <- docx_author_block(meta$authors, meta$affiliations)
+  d <- officer::body_add_fpar(d, block$line, style = "Author")
+  for (p in block$affiliations) {
+    d <- officer::body_add_fpar(d, p, style = "Author")
+  }
+
+  if (identical(meta$mode, "student")) {
+    for (line in c(meta$course, meta$professor, meta$duedate, meta$note)) {
+      if (length(line) && nzchar(line)) {
+        d <- officer::body_add_par(d, line, style = "Author")
+      }
+    }
+  }
+
+  # The Author Note heading stands whether or not anything has been written
+  # under it yet, as apaquarto sets it: a title page with an author on it gets
+  # the heading, and an empty note is a heading with nothing after it, left
+  # for whoever picks the document up in Word. Masking it or suppressing it
+  # takes the whole section away.
+  if (!isTRUE(meta$mask) && !isTRUE(meta$suppress_author_note)) {
+    d <- officer::body_add_par(d, "", style = "Body Text")
+    d <- officer::body_add_par(d, "", style = "Body Text")
+    d <- officer::body_add_par(d, meta$words[["title-block-author-note"]],
+                               style = "Apa Unlisted Heading 1")
+    for (p in docx_orcid_lines(meta)) {
+      d <- officer::body_add_fpar(d, p, style = "Body Text")
+    }
+    for (p in meta$author_note) {
+      d <- officer::body_add_par(d, p, style = "Body Text")
+    }
+  }
+
+  ## the abstract, on a page of its own
+  d <- officer::body_add_break(d)
+  d <- officer::body_add_par(d, meta$words[["section-title-abstract"]],
+                             style = "Apa Unlisted Heading 1")
+  d <- officer::body_add_par(
+    d,
+    ornull(ifempty(meta$abstract), "Type the abstract here."),
+    style = "AbstractFirstParagraph")
+  if (length(meta$keywords) > 0) {
+    d <- officer::body_add_par(
+      d,
+      paste0(meta$words[["title-block-keywords"]], ": ",
+             paste(meta$keywords, collapse = ", ")),
+      style = "Body Text")
+  }
+  officer::body_add_break(d)
+}
+
+# Temple's dissertation front matter: the title page, the copyright page,
+# and a page each for the abstract, the dedication and the acknowledgments.
+docx_thesis_front <- function(d, meta) {
+  author <- if (length(meta$authors)) meta$authors[[1]]$name else ""
+  th <- meta$thesis
+  w <- meta$words
+
+  add <- function(d, block) {
+    if (is.null(block)) d else officer::body_add_fpar(d, block)
+  }
+
+  d <- add(d, docx_centred(toupper(meta$title), bold = TRUE))
+  d <- officer::body_add_par(d, "")
+  d <- add(d, docx_centred(c(
+    trimws(paste(w[["thesis-article"]], ornull(th$type, "Dissertation"))),
+    w[["thesis-submitted-to"]],
+    ornull(th$submitted_to, ""))))
+  d <- officer::body_add_par(d, "")
+  d <- add(d, docx_centred(c(
+    w[["thesis-fulfillment"]],
+    w[["thesis-requirements"]],
+    ornull(th$degree, ""))))
+  d <- officer::body_add_par(d, "")
+  d <- add(d, docx_centred(c(w[["thesis-by"]], author, ornull(th$date, ""))))
+
+  if (length(th$committee) > 0) {
+    d <- officer::body_add_par(d, w[["thesis-committee"]])
+    for (m in th$committee) {
+      d <- officer::body_add_par(d, m)
+    }
+  }
+
+  ## the copyright page
+  if (!isTRUE(th$copyright_suppressed)) {
+    year <- ornull(ifempty(th$copyright),
+                   sub(".*?(\\d{4}).*", "\\1", ornull(th$date, "")))
+    d <- officer::body_add_break(d)
+    d <- add(d, docx_centred(c(paste("©", w[["thesis-copyright"]]), year)))
+    d <- add(d, docx_centred(c(w[["thesis-copyright-by"]], author)))
+    d <- add(d, docx_centred(w[["thesis-rights-reserved"]]))
+  }
+
+  ## abstract, dedication and acknowledgments, each on a page of its own
+  d <- officer::body_add_break(d)
+  d <- officer::body_add_par(d, w[["thesis-abstract"]],
+                             style = "Apa Unlisted Heading 1")
+  d <- officer::body_add_par(
+    d, ornull(ifempty(meta$abstract), "Type the abstract here."),
+    style = "AbstractFirstParagraph")
+
+  if (length(ifempty(meta$dedication)) > 0) {
+    d <- officer::body_add_break(d)
+    d <- officer::body_add_par(d, w[["thesis-dedication"]],
+                               style = "Apa Unlisted Heading 1")
+    d <- officer::body_add_par(d, meta$dedication,
+                               style = "AbstractFirstParagraph")
+  }
+  if (length(ifempty(meta$acknowledgments)) > 0) {
+    d <- officer::body_add_break(d)
+    d <- officer::body_add_par(d, w[["thesis-acknowledgments"]],
+                               style = "Apa Unlisted Heading 1")
+    d <- officer::body_add_par(d, meta$acknowledgments,
+                               style = "AbstractFirstParagraph")
+  }
+
+  # apaquarto builds the table of contents out of PAGEREF fields, which only
+  # a render can number. Word writes its own from the headings below, under
+  # References > Table of Contents.
+  officer::body_add_break(d)
+}
+
+# The paper itself. `meta` is what docx_meta() gathers off the tabs.
+build_apa_docx <- function(path, meta, reference = "www/apaquarto.docx") {
+  d <- officer::read_docx(reference)
+
+  # The reference document's body is empty but for one stray paragraph,
+  # which would otherwise sit at the top of the new file.
+  while (length(officer::docx_summary(d)$text) > 0) {
+    d <- officer::cursor_end(d)
+    d <- officer::body_remove(d)
+  }
+
+  # The running head is a content control bound to the document's Comments
+  # property, with the placeholder cached as its text. Both are set: the
+  # cache is what Word shows, the property is what it re-syncs from.
+  #
+  # apaquarto's reference document caches "[Comments]", the placeholder Word
+  # gives an empty Comments property, and apaquarto's own docxreferencedoc.lua
+  # fills the same control (fill_running_head). A copy taken from apaquarto
+  # before its 2026-12-04 fix had a second control left over from a render,
+  # holding "TEMPLATE FOR THE APAQUARTO EXTENSION"; that is replaced too, so
+  # either copy works. fixed = TRUE: "[Comments]" is a character class to a
+  # regular expression.
+  running <- toupper(ornull(ifempty(meta$shorttitle), meta$title))
+  for (placeholder in c("[Comments]", "TEMPLATE FOR THE APAQUARTO EXTENSION")) {
+    d <- officer::headers_replace_all_text(
+      d, placeholder, running, warn = FALSE, fixed = TRUE)
+  }
+  d <- officer::set_doc_properties(
+    d,
+    title = meta$title,
+    description = running,
+    creator = if (length(meta$authors)) meta$authors[[1]]$name else ""
+  )
+
+  if (identical(meta$mode, "thesis")) {
+    d <- docx_thesis_front(d, meta)
+  } else {
+    d <- docx_manuscript_front(d, meta)
+  }
+
+  ## the body
+  if (identical(meta$mode, "thesis")) {
+    chapter <- 0L
+    for (h in apa_skeleton(meta$mode)) {
+      if (h[1] == "1") {
+        chapter <- chapter + 1L
+        d <- officer::body_add_par(
+          d, paste(meta$words[["thesis-chapter-label"]], chapter),
+          style = "Apa Unlisted Heading 1")
+        d <- officer::body_add_par(d, toupper(h[2]), style = "heading 1")
+      } else {
+        d <- officer::body_add_par(d, h[2], style = "heading 2")
+      }
+      d <- officer::body_add_par(d, "", style = "First Paragraph")
+    }
+  } else {
+    d <- officer::body_add_par(d, meta$title, style = "heading 1")
+    d <- officer::body_add_par(
+      d,
+      paste0("Type the introduction here. APA does not head it “",
+             meta$words[["section-title-introduction"]], "”."),
+      style = "First Paragraph")
+    for (h in apa_skeleton(meta$mode)) {
+      d <- officer::body_add_par(
+        d, h[2], style = if (h[1] == "1") "heading 1" else "heading 2")
+      d <- officer::body_add_par(d, "", style = "First Paragraph")
+    }
+  }
+
+  ## the reference list, which has to be typed: a .bib is read by pandoc,
+  ## and pandoc is what this path does without.
+  d <- officer::body_add_break(d)
+  d <- officer::body_add_par(d, meta$words[["section-title-references"]],
+                             style = "heading 1")
+  d <- officer::body_add_par(
+    d,
+    paste("Type each reference here. This paragraph already carries the",
+          "Bibliography style, which gives it its hanging indent."),
+    style = "Bibliography")
+
+  print(d, target = path)
+  invisible(path)
+}
+
+# A download link in a shinylive app is served by the service worker, and
+# Chromium will not honour a `download` attribute on one: the file arrives
+# empty and misnamed (Chromium issue 468227; posit-dev/r-shinylive#35, #74,
+# #79). Taking the attribute off leaves the name to the Content-Disposition
+# header the download handler already sets, which both the published app and
+# a local run read. This is the workaround posit ships in shinylive's own
+# examples/r/010-download/app.R.
+downloadButton <- function(...) {
+  tag <- shiny::downloadButton(...)
+  tag$attribs$download <- NULL
+  tag
+}
+
 my_css <- tags$head(tags$style(
   HTML(
     ".btn-left {margin-left: 15px}
@@ -444,6 +812,23 @@ my_css <- tags$head(tags$style(
   )
 ))
 
+# The picture the browser puts on the tab. www/ is served at the app's root,
+# so the logo beside app.R is reached by its name alone.
+#
+# This is the tab of the app's own page: running locally, or anywhere the
+# app is served as itself. The published app is a shinylive export, where
+# the app runs in an iframe and the tab belongs to the page around it ---
+# that one is set in .github/workflows/deploy-app.yaml, which passes the
+# same logo and title to shinylive::export().
+# The .svg is listed first and taken by any browser that understands one;
+# Safari before 27 and iOS before 26 do not, and fall through to the .png.
+# An apple-touch-icon is a .png whatever the favicon is.
+my_favicon <- tags$head(
+  tags$link(rel = "icon", type = "image/svg+xml", href = "small-logo.svg"),
+  tags$link(rel = "icon", type = "image/png", href = "apaquarto-logo.png"),
+  tags$link(rel = "apple-touch-icon", href = "apaquarto-logo.png")
+)
+
 # ui ----
 ui <- page_fluid(
   # header = tagList(
@@ -452,8 +837,23 @@ ui <- page_fluid(
   rclipboardSetup(),
   # theme = bs_theme(version = 5),
   my_css,
+  my_favicon,
+  # <title> holds text and nothing else, so the logo cannot go here --- a tag
+  # put in this argument is escaped and the tab reads back the markup. The
+  # picture on the tab is the favicon, which my_favicon sets.
   title = "Writing in APA Style, 7th Edition with Quarto",
-  h1("APAQUARTO: A Quarto Extension for Writing in APA Style"),
+  div(style = "display: inline-flex; align-items: center; gap: 10px;",
+      a(tags$img(src = "apaquarto-logo.png", height = "70px", style = "margin-top: 5px;"),
+        href = "https://wjschne.github.io/apaquarto/", 
+        style = "text-decoration: none;",
+        target = "_blank",
+        rel = "noopener noreferrer"), h1(
+        a("APAQUARTO", 
+          href = "https://wjschne.github.io/apaquarto/", 
+          style = "text-decoration: none;",
+          target = "_blank",
+          rel = "noopener noreferrer"), 
+        ": Writing Reproducible Documents in APA Style with Quarto")),
   navset_pill_list(
     id = "main",
     widths = c(2, 10),
@@ -483,14 +883,14 @@ ui <- page_fluid(
         fluidRow(column(
           width = 12, datagridOutput2("gd_author", height = "auto")
         )),
-        actionButton(inputId = "addAuthor", label = "Add Author"),
+        actionButton(inputId = "addAuthor", label = "Add Author", class = "btn-primary"),
         
         tags$h3("Affiliation(s)", style = "margin-top: 12px"),
         
         fluidRow(column(
           width = 12, datagridOutput2("gd_affiliation", height = "auto")
         )),
-        actionButton(inputId = "addAffiliation", label = "Add Affiliation"),
+        actionButton(inputId = "addAffiliation", label = "Add Affiliation", class = "btn-primary"),
         p(
           "Before clicking outside the table, be sure to finish editing a cell by clicking Enter on the keyboard or by clicking another cell within the table."
         )
@@ -1478,7 +1878,7 @@ ui <- page_fluid(
             fluidRow(column(
               width = 12, datagridOutput2("gd_committee", height = "auto")
             )),
-            actionButton(inputId = "addCommittee", label = "Add Committee Member"),
+            actionButton(inputId = "addCommittee", label = "Add Committee Member", class = "btn-primary"),
             p(
               "Before clicking outside the table, be sure to finish editing a cell by clicking Enter on the keyboard or by clicking another cell within the table."
             )
@@ -1791,7 +2191,7 @@ ui <- page_fluid(
         resize = "vertical",
         placeholder = "# Method\n\n## Participants\n\nImport a .qmd above, or write here, or leave this empty for a skeleton."
       ),
-      actionButton("clearbody", label = "Clear", class = "mb-2"),
+      actionButton("clearbody", label = "Clear", class = "btn-primary mb-2"),
       p("Clearing this brings the skeleton back.")
     )
   ),
@@ -1819,6 +2219,29 @@ ui <- page_fluid(
       actionButton("btnmakedocument", label = "Update", class = "mb-2"),
       tags$br(),
       uiOutput("makedocument")
+    ),
+    ## the .docx path, for people who will not use Quarto ----
+    panel(
+      heading = "Or Work in Word Instead",
+      status = "primary",
+      p(
+        "A .docx in APA style, built from what you have entered on the",
+        " other tabs: the title page for the mode you chose, the abstract,",
+        " and a skeleton of APA headings. Every apaquarto style is defined",
+        " in it — Title, Author, Abstract, the headings, Block Text,",
+        " Bibliography and the rest — so you can keep writing in Word",
+        " and pick any of them from the Styles gallery. Quarto is not",
+        " needed, and nothing has to be installed."
+      ),
+      p(
+        tags$strong("What it cannot do."),
+        " Everything apaquarto builds while it renders stays behind:",
+        " citations and the reference list from a .bib, figures, tables,",
+        " cross references, and the options that are applied at render",
+        " time. How you handle references is up to you. I recommend using a Zotero word processor plugin (for MS Word,  LibreOffice, or Google Docs)."
+      ),
+      downloadButton("downloaddocx", "Download .docx", class = "mb-2"),
+      uiOutput("docxmessage")
     )
   )
 )
@@ -2403,7 +2826,7 @@ server <- function(input, output, session) {
         !("suppress-author-note" %in% input$suppress)) {
       doc_list$`suppress-author-note` <- FALSE
     }
-    
+
     author_note <- list(
       `status-changes` = list(
         `affiliation-change` = ifempty(input$`affiliation-change`),
@@ -2894,6 +3317,217 @@ server <- function(input, output, session) {
     output$yaml_output <- renderText(doc_yaml)
   }
   
+  # download .docx ----
+  #
+  # What build_apa_docx() needs, gathered off the tabs. The same grids and
+  # fields build_document() reads, read the same way, so that the .docx and
+  # the .qmd say the same thing.
+  docx_meta <- function() {
+    mode <- c(manuscript = "manuscript", man = "manuscript",
+              student = "student", stu = "student",
+              thesis = "thesis", journal = "manuscript", jou = "manuscript",
+              document = "manuscript", doc = "manuscript")[input$documentmode]
+    mode <- ornull(unname(mode), "manuscript")
+
+    ## the authors, and the affiliations they name
+    d_author_current <- input$gd_author_data
+    if (is.null(d_author_current)) {
+      d_author_current <- d_author
+    }
+    aff <- r_affiliation()
+    if (is.data.frame(input$gd_affiliation_data) &&
+        nrow(input$gd_affiliation_data) > 0 && nrow(aff) > 0) {
+      aff <- rows_update(
+        aff,
+        as_tibble(input$gd_affiliation_data) |>
+          select(-any_of("rowKey")) |>
+          mutate(across(c(affiliation_id, author_id), as.integer),
+                 across(-c(affiliation_id, author_id), as.character)),
+        by = "affiliation_id"
+      )
+    }
+
+    # One line per affiliation, "Department, Institution", which is how
+    # apaquarto sets it. A line nobody filled in is left out.
+    aff_line <- function(row) {
+      parts <- c(row$affiliation_department, row$affiliation_group,
+                 row$affiliation_name)
+      parts <- parts[!is.na(parts) & trimws(parts) != ""]
+      if (length(parts) == 0) {
+        parts <- c(row$affiliation_city, row$affiliation_region,
+                   row$affiliation_country)
+        parts <- parts[!is.na(parts) & trimws(parts) != ""]
+      }
+      if (length(parts) == 0) NA_character_ else paste(parts, collapse = ", ")
+    }
+
+    lines <- character(0)
+    authors <- list()
+    if (is.data.frame(d_author_current) && nrow(d_author_current) > 0) {
+      for (i in seq_len(nrow(d_author_current))) {
+        id <- d_author_current$author_id[i]
+        mine <- if (nrow(aff) > 0) aff[aff$author_id == id, , drop = FALSE] else aff[0, ]
+        idx <- integer(0)
+        for (j in seq_len(nrow(mine))) {
+          one <- aff_line(mine[j, ])
+          if (is.na(one)) next
+          hit <- match(one, lines)
+          if (is.na(hit)) {
+            lines <- c(lines, one)
+            hit <- length(lines)
+          }
+          idx <- c(idx, hit)
+        }
+        authors[[length(authors) + 1]] <- list(
+          name = ornull(ifempty(d_author_current$author_name[i]),
+                        "Firstname Middlename Lastname"),
+          affiliation = unique(idx),
+          orcid = ifempty(d_author_current$author_orcid[i])
+        )
+      }
+    }
+    if (length(authors) == 0) {
+      authors <- list(list(name = "Firstname Middlename Lastname",
+                           affiliation = integer(0)))
+    }
+
+    suppressed <- ornull(input$suppress, character(0))
+
+    ## the author note, as the paragraphs it is set in
+    note <- ifempty(c(
+      input$`affiliation-change`, input$`deceased-note`,
+      input$`study-registration`, input$`data-sharing`,
+      input$`related-report`, input$`conflict-of-interest`,
+      input$`financial-support`, input$gratitude,
+      input$`author-agreements`, input$`correspondence-note`
+    ))
+
+    ## the examining committee, one line each
+    committee <- NULL
+    cm <- input$gd_committee_data
+    if (!is.data.frame(cm) || nrow(cm) == 0) {
+      cm <- r_committee()
+    }
+    if (is.data.frame(cm) && nrow(cm) > 0) {
+      committee <- vapply(seq_len(nrow(cm)), function(i) {
+        parts <- c(cm$committee_name[i], cm$committee_role[i],
+                   cm$committee_affiliation[i])
+        parts <- parts[!is.na(parts) & trimws(parts) != ""]
+        if (length(parts) == 0) NA_character_ else paste(parts, collapse = ", ")
+      }, character(1))
+      committee <- committee[!is.na(committee)]
+    }
+
+    ## the wording, apaquarto's English unless the Language tab gave its own
+    ##
+    ## The two families are read from different inputs, and they must not be
+    ## mixed up: the Language tab's words are `language-<key>`, while
+    ## `thesis-submitted-to` and `thesis-copyright` are the Dissertation
+    ## tab's fields for who the work goes to and what year it was written.
+    ## Reading the wording off a bare key would put the year where the word
+    ## "Copyright" belongs.
+    words <- c(
+      stats::setNames(quarto_words$default, quarto_words$key),
+      stats::setNames(thesis_words$default, thesis_words$key)
+    )
+    for (key in names(words)) {
+      given <- ifempty(input[[language_word_input_id(key)]])
+      if (!is.null(given)) {
+        words[[key]] <- given
+      }
+    }
+    # These two the Language tab offers under their own names.
+    plain <- c(`title-block-author-note` = "Author Note",
+               `section-title-introduction` = "Introduction")
+    for (key in names(plain)) {
+      words[[key]] <- ornull(ifempty(input[[key]]), plain[[key]])
+    }
+
+    list(
+      mode = mode,
+      title = ornull(ifempty(input$title), "My Title"),
+      shorttitle = ifempty(input$shorttitle),
+      authors = authors,
+      affiliations = lines,
+      author_note = note,
+      mask = isTRUE(input$mask),
+      # As apaquarto decides it: a student paper leaves the note out unless
+      # asked to keep it.
+      suppress_author_note = "suppress-author-note" %in% suppressed ||
+        (identical(mode, "student") && !isTRUE(input$`student-author-note`)),
+      suppress_orcid = "suppress-orcid" %in% suppressed,
+      abstract = ifempty(input$abstract),
+      keywords = ifempty(input$keywords),
+      course = ifempty(input$course),
+      professor = ifempty(input$professor),
+      duedate = if (isTRUE(input$includeduedate))
+        as.character(as.Date(input$duedate)) else NULL,
+      note = ifempty(input$`student-note`),
+      dedication = ifempty(input$dedication),
+      acknowledgments = ifempty(input$acknowledgments),
+      thesis = list(
+        type = ifempty(input$`thesis-type`),
+        submitted_to = ifempty(input$`thesis-submitted-to`),
+        degree = ifempty(input$`thesis-degree`),
+        date = ifempty(input$`thesis-date`),
+        copyright = ifempty(input$`thesis-copyright`),
+        copyright_suppressed = isTRUE(input$`thesis-copyright-suppress`),
+        committee = committee
+      ),
+      words = words
+    )
+  }
+
+  # A file name from the short title, or the title, or nothing much.
+  docx_filename <- function() {
+    stem <- ornull(ifempty(input$shorttitle), ifempty(input$title), "apa-paper")
+    stem <- gsub("[^A-Za-z0-9]+", "-", stem[1])
+    stem <- gsub("(^-|-$)", "", stem)
+    paste0(if (nzchar(stem)) tolower(stem) else "apa-paper", ".docx")
+  }
+
+  output$downloaddocx <- downloadHandler(
+    filename = docx_filename,
+    content = function(file) {
+      # officer is only wanted by this button, and in the browser it is a
+      # download of its own, so it is asked for when the button is pressed
+      # rather than at startup.
+      if (!requireNamespace("officer", quietly = TRUE)) {
+        stop("The officer package is needed to build a .docx.")
+      }
+      output$docxmessage <- renderUI(NULL)
+      tryCatch(
+        build_apa_docx(file, docx_meta()),
+        error = function(e) {
+          message("apa7maker could not build the .docx: ", conditionMessage(e))
+          output$docxmessage <- renderUI(tags$div(
+            class = "alert alert-danger mt-2",
+            tags$strong("The .docx could not be built."),
+            tags$p(conditionMessage(e)),
+            tags$p(
+              "Nothing has been lost. Please report this at ",
+              tags$a(
+                "the apa7maker issue tracker",
+                href = "https://github.com/wjschne/apa7maker/issues",
+                rel = "noopener noreferrer",
+                target = "_blank"
+              ),
+              "."
+            )
+          ))
+          # A download has to produce a file, so an empty one goes back.
+          file.create(file)
+        }
+      )
+    }
+  )
+
+  # The button sits on a tab that is not the one the app opens on, and a
+  # download link stays disabled until its url has been sent. Shiny holds
+  # an output on a hidden tab back, so the link would arrive greyed out and
+  # stay that way.
+  outputOptions(output, "downloaddocx", suspendWhenHidden = FALSE)
+
   observeEvent(input$btnmakedocument, {
     # Shiny leaves an output spinning for ever when the observer feeding it
     # stops on an error, and the render says nothing, so what a person sees

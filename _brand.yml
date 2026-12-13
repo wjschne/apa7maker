@@ -3,14 +3,16 @@ meta:
   link: https://posit-dev.github.io/brand-yml
 
 logo:
-  small: brand-yml-icon.svg
-  medium: brand-yml-tall.svg
-  large: brand-yml-wide.svg
+  small: apaquarto-logo.png
+  medium: apaquarto-logo.png
+  large: apaquarto-logo.png
 
 color:
   palette:
     blue: "#1f6187"
     pink: "#871f61"
+    lightblue: "#3f5c70"
   primary: blue
+  secondary: lightblue
   danger: pink
 

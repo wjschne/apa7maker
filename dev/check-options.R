@@ -14,6 +14,15 @@
 #   4. declared by the extension, not documented --- a gap in options.yml
 #   5. changed since the app last caught up with it --- apaquarto changed
 #      what an option does, or its default, and the app may not know
+#   6. the app's reference document differs from apaquarto's
+#
+# Group 6: the app builds its .docx on www/apaquarto.docx, a copy of
+# apaquarto's reference document (_extensions/apaquarto/apaquarto.docx),
+# which carries every APA style, the page and the running head. When
+# apaquarto changes its copy, the app's Word files fall behind without any
+# option changing. The copy is meant to be exact, so the two files are
+# compared byte for byte, and the fix is to copy apaquarto's over the app's.
+# Where the app has no www/apaquarto.docx yet the comparison is skipped.
 #
 # Group 5 is what the first three cannot see: an option that keeps its name
 # and changes its meaning. dev/options-reviewed.yml holds, for every option
@@ -35,10 +44,10 @@
 #     Rscript dev/check-options.R --apaquarto=../../packages/apaquarto
 #
 # apaquarto is looked for in APAQUARTO_DIR, then in the usual places beside
-# this repo, and failing that its two files are read from GitHub. Pass
+# this repo, and failing that its files are read from GitHub. Pass
 # --offline to stop rather than reach for the network.
 #
-# It exits 1 when anything in group 1, 2 or 3 is found, so that it can stand
+# It exits 1 when anything in group 1, 2, 3, 5 or 6 is found, so that it can stand
 # as a check in CI; group 4 is apaquarto's business and is reported without
 # failing.
 
@@ -81,7 +90,8 @@ apaquarto_sources <- function() {
       return(list(
         where = normalizePath(dir),
         options = options_yml,
-        extension = file.path(dir, "_extensions", "apaquarto", "_extension.yml")
+        extension = file.path(dir, "_extensions", "apaquarto", "_extension.yml"),
+        reference = file.path(dir, "_extensions", "apaquarto", "apaquarto.docx")
       ))
     }
   }
@@ -95,8 +105,34 @@ apaquarto_sources <- function() {
   list(
     where = RAW,
     options = file.path(RAW, "options.yml"),
-    extension = file.path(RAW, "_extensions", "apaquarto", "_extension.yml")
+    extension = file.path(RAW, "_extensions", "apaquarto", "_extension.yml"),
+    reference = file.path(RAW, "_extensions", "apaquarto", "apaquarto.docx")
   )
+}
+
+# 6: whether the app's reference document is apaquarto's, byte for byte.
+# Gives "same", "differs", "no copy" (the app has none) or "unreachable"
+# (apaquarto's could not be read). A copy from GitHub is downloaded as
+# bytes, since a .docx is a zip.
+reference_state <- function(theirs, ours) {
+  if (!file.exists(ours)) {
+    return("no copy")
+  }
+  if (grepl("^https", theirs)) {
+    file <- tempfile(fileext = ".docx")
+    ok <- tryCatch(
+      utils::download.file(theirs, file, mode = "wb", quiet = TRUE) == 0,
+      error = function(e) FALSE, warning = function(w) FALSE
+    )
+    if (!ok) {
+      return("unreachable")
+    }
+    theirs <- file
+  }
+  if (!file.exists(theirs)) {
+    return("unreachable")
+  }
+  if (identical(unname(tools::md5sum(theirs)), unname(tools::md5sum(ours)))) "same" else "differs"
 }
 
 # The options options.yml documents, as group/name. An entry written as a
@@ -319,6 +355,22 @@ if (length(undocumented)) {
       length(undocumented), "):")
   bullet(undocumented)
   say("  These are apaquarto's to document; they do not fail this check.")
+  say("")
+}
+
+reference <- reference_state(src$reference, file.path(repo, "www", "apaquarto.docx"))
+if (reference == "differs") {
+  problems <- problems + 1
+  say("www/apaquarto.docx is not apaquarto's reference document:")
+  say("    apaquarto has changed _extensions/apaquarto/apaquarto.docx since the")
+  say("    app's copy was taken, so the app's .docx no longer matches apaquarto's.")
+  say("  Copy apaquarto's over it, and check the app's .docx still builds.")
+  say("")
+} else if (reference == "no copy") {
+  say("www/apaquarto.docx is not here, so the reference document was not compared.")
+  say("")
+} else if (reference == "unreachable") {
+  say("apaquarto's reference document could not be read, so it was not compared.")
   say("")
 }
 

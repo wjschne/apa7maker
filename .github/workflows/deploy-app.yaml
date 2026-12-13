@@ -1,8 +1,16 @@
 # Workflow derived from https://github.com/posit-dev/r-shinylive/tree/actions-v1/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
 #
-# Basic example of a GitHub Actions workflow that builds a Shiny app and deploys
-# it to GitHub Pages.
+# Builds the Shiny app with shinylive and deploys it to GitHub Pages.
+#
+# This used to call posit-dev/r-shinylive's reusable workflow. The steps below
+# are that workflow's, with one change: the export is given a title and a
+# favicon. A shinylive export runs the app in an iframe, so the browser tab
+# belongs to the page around it rather than to the app --- a favicon set in
+# app.R reaches the iframe and stops there. The reusable workflow calls
+# shinylive::export(".", "site") with no template parameters and takes no
+# input for them, so the steps are written out here instead.
+
 name: Deploy app to gh-pages
 
 on:
@@ -15,9 +23,110 @@ on:
   pull_request:
 
 jobs:
-  shinylive:
-    uses: posit-dev/r-shinylive/.github/workflows/deploy-app.yaml@actions-v1
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: rstudio/shiny-workflows/setup-r-package@v1
+        with:
+          packages: |
+            renv
+            posit-dev/r-shinylive
+            sessioninfo
+          cache-version: "1"
+
+      - name: Find package dependencies
+        shell: Rscript {0}
+        id: packages
+        run: |
+          # Find package dependencies using {renv} and install with {pak}
+          pak::pak(
+            unique(renv::dependencies(".")$Package)
+          )
+
+      - name: Build site
+        shell: Rscript {0}
+        run: |
+          # shinylive::export() bundles every non-hidden file under the app
+          # directory into app.json, which the browser downloads whole, and
+          # it takes no argument for leaving any of them out: the exclusion
+          # list in shinylive:::read_app_files is fixed. So the app is staged
+          # in a directory of its own first, without the files that are here
+          # for whoever works on the app rather than for whoever reads it.
+          not_the_app <- c("dev", "apa7maker.Rproj")
+          stage <- file.path(tempdir(), "app")
+          unlink(stage, recursive = TRUE)
+          dir.create(stage)
+          # dir() leaves the dotfiles out, which is what export() reads too.
+          stopifnot(all(file.copy(setdiff(dir("."), not_the_app), stage,
+                                  recursive = TRUE)))
+
+          # The title and the icon of the browser tab. include_in_head and
+          # title need shinylive assets > 0.4.1. The .svg is taken by any
+          # browser that understands one and the .png catches the rest, as
+          # in app.R.
+          shinylive::export(
+            stage,
+            "site",
+            template_params = list(
+              title = "Writing in APA Style, 7th Edition with Quarto",
+              include_in_head = paste0(
+                '<link rel="icon" type="image/svg+xml" href="small-logo.svg">',
+                '<link rel="icon" type="image/png" href="apaquarto-logo.png">'
+              )
+            )
+          )
+          # The exported app's www/ lives inside shinylive's virtual file
+          # system, where the page around the iframe cannot reach it, so the
+          # icons are copied to the root of the site as well. GitHub Pages
+          # serves a .svg as image/svg+xml, which an svg favicon requires.
+          icons <- c("small-logo.svg", "apaquarto-logo.png")
+          stopifnot(all(file.copy(file.path("www", icons),
+                                  file.path("site", icons),
+                                  overwrite = TRUE)))
+
+          # What the browser will download, in the build log, and a stop if
+          # anything excluded above reached it anyway.
+          bundled <- vapply(jsonlite::fromJSON(file.path("site", "app.json"),
+                                               simplifyDataFrame = FALSE),
+                            function(f) f$name, character(1))
+          cat("Bundled into app.json:", bundled, sep = "\n  ")
+          cat("\n")
+          leaked <- Filter(function(name) {
+            any(name == not_the_app | startsWith(name, paste0(not_the_app, "/")))
+          }, bundled)
+          if (length(leaked) > 0) {
+            stop("These were meant to be left out: ",
+                 paste(leaked, collapse = ", "))
+          }
+
+      - name: Upload site artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+
     # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
     permissions:
       pages: write # to deploy to Pages
       id-token: write # to verify the deployment originates from an appropriate source
+
+    # Deploy to the github-pages environment
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
