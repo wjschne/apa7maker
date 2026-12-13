@@ -175,16 +175,28 @@ declared_defaults <- function(path) {
 # where it gives one) and its default in _extension.yml, or the absence of
 # one. Runs of white space count as one, so that rewrapping a description
 # does not count as a change. No package is needed for the hash: md5sum
-# reads a file, so the text is written to one.
+# reads a file, so the text is written to one --- as bytes, with no line
+# ending added, since writeLines ends a line with \r\n on Windows and \n
+# elsewhere, and a fingerprint recorded on one would never match on the
+# other.
+#
+# The text is built here, field by field, rather than by yaml::as.yaml,
+# whose layout could change with a release of the yaml package and turn
+# every fingerprint over at once.
+canonical <- function(x) {
+  if (is.null(x)) return("(none)")
+  flat <- unlist(x)
+  if (is.null(flat)) return("(none)")
+  keys <- names(flat)
+  if (is.null(keys)) keys <- rep("", length(flat))
+  paste(paste0(keys, "=", as.character(flat)), collapse = " ; ")
+}
 fingerprint <- function(entry, default) {
-  text <- paste(
-    yaml::as.yaml(entry),
-    "default:", if (is.null(default)) "(none)" else yaml::as.yaml(default)
-  )
-  text <- gsub("[[:space:]]+", " ", text)
+  text <- paste(canonical(entry), "default:", canonical(default))
+  text <- trimws(gsub("[[:space:]]+", " ", text))
   file <- tempfile()
   on.exit(unlink(file))
-  writeLines(enc2utf8(text), file, useBytes = TRUE)
+  writeBin(charToRaw(enc2utf8(text)), file)
   substr(unname(tools::md5sum(file)), 1, 8)
 }
 
