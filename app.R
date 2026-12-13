@@ -1229,7 +1229,7 @@ ui <- page_fluid(
           title = "Journal",
           value = "tb-journal",
           p(
-            "Journal and LaTeX Style Document work in apaquarto-typst and apaquarto-pdf. Other document modes work in all output formats."
+            "Journal and LaTeX Style Document work in apaquarto-typst and apaquarto-pdf. Other document modes work in all output formats. A LaTeX Style Document is one continuous column with no title page or running head: the title, an inset abstract and the author note (as a footnote) on the first page, and the page number at the foot."
           ),
           panel(
             heading = "Journal Mode Options (apaquarto-pdf and apaquarto-typst)",
@@ -1352,10 +1352,16 @@ ui <- page_fluid(
                 dateInput("duedate", "Due Date", width = "100%", format = "yyyy-mm-dd")
               )
             ),
-            checkboxInput("includeduedate", "Include due date")
-            
-            
-            
+            checkboxInput("includeduedate", "Include due date"),
+            # Since apaquarto 7.0.6 a student paper has no author note
+            # unless the document asks for one with
+            # `suppress-author-note: false`, since APA's student papers
+            # leave it out. This box writes that false; ticking Author Note
+            # under Suppress Document Elements still takes it away.
+            checkboxInput(
+              "student-author-note",
+              "Include an author note (a student paper leaves it out unless the instructor asks for one)"
+            )
           )
                  ),
         ### Dissertation ----
@@ -2390,6 +2396,13 @@ server <- function(input, output, session) {
       names(l_suppress) <- input$suppress
       doc_list <- append(doc_list, l_suppress)
     }
+
+    # A student paper keeps its author note only when asked to.
+    if (input$documentmode %in% c("student", "stu") &&
+        isTRUE(input$`student-author-note`) &&
+        !("suppress-author-note" %in% input$suppress)) {
+      doc_list$`suppress-author-note` <- FALSE
+    }
     
     author_note <- list(
       `status-changes` = list(
@@ -2485,8 +2498,9 @@ server <- function(input, output, session) {
     doc_list$`masked-citations` <- input$`masked-citations`
     
     # The student-paper fields, which since 6.0.1 are read in all four
-    # formats rather than in the two pdf ones alone.
-    if (input$documentmode == "stu") {
+    # formats rather than in the two pdf ones alone. The radio button gives
+    # "student"; "stu" is how an imported document may spell it.
+    if (input$documentmode %in% c("student", "stu")) {
       doc_list$course <- ifempty(input$course)
       doc_list$professor <- ifempty(input$professor)
       if (isTRUE(input$includeduedate)) {
@@ -3116,6 +3130,12 @@ server <- function(input, output, session) {
     updateCheckboxGroupInput(session = session,
                              inputId = "suppress",
                              selected = suppress_fields[vapply(suppress_fields, \(nm) is_yes(fm[[nm]]), logical(1))])
+    # `suppress-author-note: false`, written out, is a student paper asking
+    # to keep its author note.
+    keep_note <- fm[["suppress-author-note"]]
+    updateCheckboxInput(session = session,
+                        inputId = "student-author-note",
+                        value = !is.null(keep_note) && !is_yes(keep_note))
     
     updateCheckboxGroupInput(session = session,
                              inputId = "formattype",
