@@ -1753,7 +1753,7 @@ ui <- page_fluid(
               )
             ),
             checkboxInput("includeduedate", "Include due date"),
-            # Since apaquarto 7.0.6 a student paper has no author note
+            # Since apaquarto 7.1.0 a student paper has no author note
             # unless the document asks for one with
             # `suppress-author-note: false`, since APA's student papers
             # leave it out. This box writes that false; ticking Author Note
