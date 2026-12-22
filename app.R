@@ -92,6 +92,7 @@ owned_fields <- c(
   "masked-citations",
   "floatsintext",
   "table-spacing",
+  "continued-titles",
   "numbered-lines",
   "mask",
   "no-ampersand-parenthetical",
@@ -1015,6 +1016,20 @@ ui <- page_fluid(
           selected = "",
           width = "100%"
         ),
+        selectInput(
+          "continued-titles",
+          label = tooltip(
+            trigger = list("Title a table again on each page it runs on to", bs_icon("info-circle")),
+            "Puts Table 1 (continued) over the repeated headings of a table that runs onto another page. Left as the mode's own, it is on in Thesis/Dissertation mode and off in the others. Tables do not break over pages in journal mode, and .html has no pages. In Word the title is in the page header. Needs apaquarto 7.2.0."
+          ),
+          choices = c(
+            `The mode's own` = "",
+            Yes = "true",
+            No = "false"
+          ),
+          selected = "",
+          width = "100%"
+        ),
         checkboxInput(
           "numbered-lines",
           label = tooltip(
@@ -1143,7 +1158,7 @@ ui <- page_fluid(
             "mask",
             label = tooltip(
               trigger = list("Mask authors", bs_icon("info-circle")),
-              "If checked, omits title page and masks any citations listed in box below."
+              "If checked, omits title page and masks any citations listed in box below. Words marked in the text, as in [Temple University]{.masked}, are hidden too (apaquarto 7.2.0)."
             ),
             value = FALSE,
             width = "100%"
@@ -2038,6 +2053,15 @@ ui <- page_fluid(
         width = "100%"
       ),
       textInput(
+        "masked-text",
+        tooltip(
+          trigger = list("Replacement for masked words in the text", bs_icon("info-circle")),
+          "Printed in place of words marked as [Temple University]{.masked} when Mask authors is checked. Needs apaquarto 7.2.0."
+        ),
+        placeholder = "Default: [masked]",
+        width = "100%"
+      ),
+      textInput(
         "title-block-author-note",
         "The heading of the author note",
         placeholder = "Default: Author Note",
@@ -2137,6 +2161,15 @@ ui <- page_fluid(
           "The word before the full stop in the note under a figure, a table or an illustration."
         ),
         placeholder = "Default: Note",
+        width = "100%"
+      ),
+      textInput(
+        "table-continued",
+        tooltip(
+          trigger = list("The wording of a continued table", bs_icon("info-circle")),
+          "What follows a table's number at the top of a page the table runs on to, as in Table 1 (continued)."
+        ),
+        placeholder = "Default: (continued)",
         width = "100%"
       ),
       checkboxInput(
@@ -2798,6 +2831,12 @@ server <- function(input, output, session) {
       # Left as the mode's own, the field is not written and apaquarto takes
       # the body's spacing (single in journal and document modes).
       `table-spacing` = ifempty(input$`table-spacing`),
+      # Left as the mode's own, not written: on in a dissertation, off in
+      # the other modes.
+      `continued-titles` = switch(input$`continued-titles`,
+                                  true = TRUE,
+                                  false = FALSE,
+                                  NULL),
       `numbered-lines` = input$`numbered-lines`,
       mask = input$mask,
       `no-ampersand-parenthetical` = input$`no-ampersand-parenthetical`,
@@ -3031,11 +3070,13 @@ server <- function(input, output, session) {
     language$`section-title-introduction` <- ifempty(input$`section-title-introduction`)
     language$`figure-panel` <- ifempty(input$`figure-panel`)
     language$`figure-table-note` <- ifempty(input$`figure-table-note`)
+    language$`table-continued` <- ifempty(input$`table-continued`)
     language$`journal-volume` <- ifempty(input$`language-journal-volume`)
     language$`journal-issue` <- ifempty(input$`language-journal-issue`)
     # Added in apaquarto 7
     language$email <- ifempty(input$email)
     language$`citation-masked-title` <- ifempty(input$`citation-masked-title`)
+    language$`masked-text` <- ifempty(input$`masked-text`)
 
     # Quarto's own words and a dissertation's front matter, from the tables
     # the Language tab builds its boxes out of. A box left empty is left out,
@@ -3907,7 +3948,8 @@ server <- function(input, output, session) {
     ## the language words version 6 added
     for (fd in c("section-title-introduction",
                  "figure-panel",
-                 "figure-table-note")) {
+                 "figure-table-note",
+                 "table-continued")) {
       updateTextInput(
         session = session,
         inputId = fd,
@@ -4049,6 +4091,13 @@ server <- function(input, output, session) {
                           selected = v)
       }
     }
+    ## yes, no, or the mode's own when the document does not say
+    v <- from_anywhere("continued-titles")
+    if (!is.null(v)) {
+      updateSelectInput(session = session,
+                        inputId = "continued-titles",
+                        selected = tolower(as.character(v)))
+    }
 
     ## the margins, which margin_boxes turns back into the boxes the Margins
     ## panel shows
@@ -4115,7 +4164,7 @@ server <- function(input, output, session) {
     ## the words of the language block, read straight from it rather than
     ## from the top level: `email` and several of the thesis lines share a
     ## name with a field that means something else elsewhere in the document.
-    for (fd in c("email", "citation-masked-title")) {
+    for (fd in c("email", "citation-masked-title", "masked-text")) {
       updateTextInput(
         session = session,
         inputId = fd,
@@ -4138,6 +4187,20 @@ server <- function(input, output, session) {
     updateCheckboxInput(session = session,
                         inputId = "translate-wording",
                         value = translated)
+
+    # The authors, as a list of them with a name each, however they are
+    # written: a list, one author on its own, or a bare name. A paper that
+    # lists none, as a masked or unfinished one may not, gets the blank row
+    # the app opens with. Read with [[ because $ takes part of a name, and
+    # gave the author-note of such a paper for its author.
+    authors <- fm[["author"]]
+    if (is.list(authors) && !is.null(names(authors))) {
+      authors <- list(authors)
+    }
+    if (length(authors) == 0) {
+      authors <- list(list(corresponding = TRUE))
+    }
+    fm[["author"]] <- lapply(authors, \(a) if (is.list(a)) a else list(name = a))
 
     d_author <<- tibble(
       author_name = map(fm$author, "name") |>

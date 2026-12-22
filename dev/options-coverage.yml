@@ -33,6 +33,7 @@ offered:
   general/keywords: keywords
   general/floatsintext: floatsintext
   general/table-spacing: table-spacing
+  general/continued-titles: continued-titles
   general/numbered-lines: numbered-lines
   general/linenumber-font: linenumber-font
   general/bibliography: bibliography
@@ -160,8 +161,10 @@ offered:
   language-apaquarto/citation-masked-author: citation-masked-author
   language-apaquarto/citation-masked-date: citation-masked-date
   language-apaquarto/citation-masked-title: citation-masked-title
+  language-apaquarto/masked-text: masked-text
   language-apaquarto/email: email
   language-apaquarto/figure-table-note: figure-table-note
+  language-apaquarto/table-continued: table-continued
   language-apaquarto/title-block-author-note: title-block-author-note
   language-apaquarto/title-block-correspondence-note: title-block-correspondence-note
   language-apaquarto/title-block-role-introduction: title-block-role-introduction
