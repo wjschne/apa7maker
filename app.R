@@ -1020,7 +1020,7 @@ ui <- page_fluid(
           "continued-titles",
           label = tooltip(
             trigger = list("Title a table again on each page it runs on to", bs_icon("info-circle")),
-            "Puts Table 1 (continued) over the repeated headings of a table that runs onto another page. Left as the mode's own, it is on in Thesis/Dissertation mode and off in the others. Tables do not break over pages in journal mode, and .html has no pages. In Word the title is in the page header. Needs apaquarto 7.2.0."
+            "Puts Table 1 (continued) over the repeated headings of a table that runs onto another page. Left as the mode's own, it is on in Thesis/Dissertation mode and off in the others. It does not change journal mode, and .html has no pages. In Word the title is in the page header. Needs apaquarto 7.2.0."
           ),
           choices = c(
             `The mode's own` = "",
