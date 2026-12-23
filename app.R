@@ -791,6 +791,51 @@ if (dir.exists("converter")) {
   addResourcePath("converter", "converter")
 }
 
+# What is left to do about the citations typed in a Word paper, after
+# converter/word-citations.lua looked them up in the writer's .bib file. All of
+# them are named, since each one has to be found in the paper.
+cited_by_hand <- function(typed) {
+  problem <- typed[["problem"]]
+  if (length(problem) > 0) {
+    return(paste(
+      if (identical(problem, "empty")) "No sources were found in your .bib file"
+      else "Your .bib file could not be read",
+      "so the typed citations were left as they are. Export it again, and choose the new one.",
+      sep = ", "
+    ))
+  }
+  if (length(typed[["sources"]]) == 0) return(NULL)
+  list_of <- function(x) paste0(paste(as.character(unlist(x)), collapse = ", "), ".")
+  # An entry of the typed list, no longer than it takes to find it
+  entries <- function(x) {
+    x <- as.character(unlist(x))
+    list_of(paste0("\u201c", ifelse(nchar(x) > 70, paste0(trimws(substr(x, 1, 70)), "\u2026"), x),
+                   "\u201d"))
+  }
+  left <- typed[["left"]]
+  say <- function(x, ..., show = list_of) if (length(x) > 0) paste0(..., " ", show(x))
+  c(
+    say(left[["year"]],
+        "Check the year of these citations. The .bib file has the author with another year:"),
+    say(left[["authors"]],
+        "Check the authors of these citations. The .bib file has the first author and the year, but not the same authors:"),
+    say(left[["unclear"]],
+        "Replace these citations by hand. More than one source could be meant:"),
+    say(left[["form"]],
+        "Replace these citations by hand. They could not be read:"),
+    say(left[["missing"]],
+        "Add the sources of these citations to references.bib. If one is not a citation, leave it:"),
+    if (any(lengths(left) > 0))
+      "Citations that share parentheses with one of these were left as well. Once the paper or the .bib file is corrected, you can choose it again here to have them done for you.",
+    say(typed[["not_in_bib"]], show = entries,
+        "Add these to references.bib if you cite them. They are in your reference list but were not found in the .bib file:"),
+    say(typed[["other_year"]], show = entries,
+        "Check the year of these. Your reference list and the .bib file disagree:"),
+    say(typed[["not_cited"]], show = entries,
+        "Check whether you cite these. They are in your reference list, but no citation was matched with them, so they are not in the new list:")
+  )
+}
+
 # What is left to do by hand after a Word paper has been converted, as one
 # sentence each. `found` is what converter/word-import.lua counted. Shown
 # under the upload box, and put in the download as to-do.md.
@@ -810,6 +855,8 @@ word_todo <- function(found, sources = 0) {
            if (length(x) > 3) paste(", and", length(x) - 3, "more"))
   }
   has <- function(field) length(found[[field]]) > 0
+  has_bib <- length(found[["typed"]][["sources"]]) > 0 &&
+    length(found[["typed"]][["problem"]]) == 0
   missing <- c("title", "abstract")[!c(has("title"), has("abstract"))]
   todo <- c(
     "Add the authors and their affiliations on the Title and Authors tab. They are not taken from the paper.",
@@ -848,10 +895,16 @@ word_todo <- function(found, sources = 0) {
     if (n("mentions") > 0)
       paste0("Replace typed mentions such as \u201cTable 1\u201d with labels such as @tbl-means (about ",
              n("mentions"), " of them)."),
-    if (n("typed_citations") > 0)
+    # What converter/word-citations.lua could not match with the .bib file
+    cited_by_hand(found[["typed"]]),
+    if (n("typed_citations") > 0 && !has_bib)
       paste0("Replace typed citations such as (Austen, 1990) with citation keys (about ",
-             n("typed_citations"), " of them)."),
-    if (isTRUE(found[["typed_references"]]))
+             n("typed_citations"), " of them).",
+             if (length(found[["typed"]][["problem"]]) == 0)
+               " Choose a .bib file with your sources above, and most of them are done for you."),
+    if (isTRUE(found[["both_lists"]]))
+      "Compare the old reference list with the new one, which goes above it, and then delete the old one.",
+    if (isTRUE(found[["typed_references"]]) && !isTRUE(found[["both_lists"]]))
       if (sources > 0)
         "Delete the old reference list, and put ::: {#refs} and ::: on two lines where it was. The new list is made from references.bib."
       else
@@ -947,7 +1000,7 @@ ui <- page_fluid(
       fileInput(inputId = "importqmd", "Import file (optional)", accept = ".qmd"),
       ## a paper written in Word ----
       #
-      # The file input has no id, which is how Shiny knows to leave it alone:
+      # The file inputs have no id, which is how Shiny knows to leave them alone:
       # www/word-import.js converts the file in the browser, and R is sent
       # only the text.
       panel(
@@ -963,11 +1016,35 @@ ui <- page_fluid(
             " working citations, and tables and figures titled in APA style",
             " get their titles, notes, and labels."
           ),
-          tags$input(
-            type = "file",
-            class = "form-control",
-            accept = ".docx",
-            `aria-label` = "Word paper"
+
+          tags$label(
+            class = "d-block mb-2",
+            "Word paper (.docx)",
+            tags$input(
+              type = "file",
+              class = "form-control",
+              accept = ".docx"
+            )
+          ),
+          tags$label(
+            class = "d-block mb-2",
+            "Your sources (.bib), if you typed your citations",
+            tags$input(
+              type = "file",
+              class = "form-control",
+              accept = ".bib",
+              `data-file` = "bib"
+            )
+          ),
+          p(
+            tags$small(
+              class = "text-muted",
+              "With a .bib file, typed citations such as (Austen, 1990)",
+              " become working ones wherever the authors and year agree",
+              " with one source in it. The others are left as they are and",
+              " listed for you. Zotero, Mendeley, and EndNote can all",
+              " export one. Choosing it converts the paper again."
+            )
           ),
           tags$small(
             class = "text-muted",
@@ -2863,6 +2940,8 @@ server <- function(input, output, session) {
       keywords = found$keywords,
       sources = sources,
       pictures = as.integer(ornull(paper$pictures, 0L)),
+      matched = as.integer(ornull(found$typed$matched, 0L)),
+      given = isTRUE(found$typed$sources > 0),
       todo = word_todo(found, sources)
     ))
   })
@@ -2877,7 +2956,11 @@ server <- function(input, output, session) {
       class = "alert alert-success mt-2",
       tags$strong(paste0("Converted ", word$name, ".")),
       tags$p(paste0(
-        "Found ", count(word$sources, "source"), " cited with Zotero and ",
+        if (word$matched > 0)
+          paste0("Matched ", count(word$matched, "typed citation"),
+                 " with the .bib file. "),
+        "Found ", count(word$sources, "source"),
+        if (word$given) " in all" else " cited with Zotero", " and ",
         count(word$pictures, "picture"), ".",
         if (length(word$title) > 0)
           " Please check the title and abstract, which were taken from the paper."

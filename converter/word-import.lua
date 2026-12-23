@@ -7,8 +7,8 @@
 --
 -- What it found goes back to the app as JSON, in a comment on the first line
 -- of the document, which www/word-import.js reads and takes off again. It
--- runs after readable-keys.lua and word-floats.lua, and is no part of the
--- apaquarto extension.
+-- runs after readable-keys.lua, word-citations.lua and word-floats.lua, and
+-- is no part of the apaquarto extension.
 --
 -- It is careful in one direction: what it is not sure of it leaves in the
 -- text, since a line too many is seen and a line lost is not.
@@ -100,6 +100,12 @@ end
 function Pandoc(doc)
   local found = {}
   local blocks = doc.blocks
+
+  -- What word-citations.lua made of the typed citations, if there was a .bib
+  -- file to look them up in
+  local typed = doc.meta["apa7maker-citations"]
+  typed = typed and pandoc.json.decode(str(typed), false) or { live = 0, matched = 0 }
+  found.typed = typed
 
   -- Word's table of contents, and then headings with nothing in them --------
   blocks, found.contents = without(blocks, contents_line)
@@ -230,11 +236,18 @@ function Pandoc(doc)
   -- Typed citations are looked for in the text, not in a typed list
   local text_ends = refs or #blocks + 1
   if found.citations > 0 then
-    local place = pandoc.Div({}, pandoc.Attr("refs"))
+    -- As text, because pandoc leaves an empty Div out at the end of a document
+    local place = pandoc.RawBlock("markdown", "::: {#refs}\n:::")
     if refs and (blocks[refs + 1] == nil or blocks[refs + 1].t == "Header") then
       blocks:insert(refs + 1, place)
     elseif refs then
       found.typed_references = true
+      -- With the citations looked up, the old list is only there to be
+      -- compared with the new one, which goes over it
+      if typed.sources then
+        blocks:insert(refs + 1, place)
+        found.both_lists = true
+      end
     else
       local at = appendix or #blocks + 1
       blocks:insert(at, pandoc.Header(1, "References"))

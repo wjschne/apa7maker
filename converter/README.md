@@ -9,6 +9,7 @@ These files turn a Word paper into a Quarto document in the browser, for the "St
 | `shim/` | `@bjorn3/browser_wasi_shim` 0.3.0, which pandoc needs in a browser |
 | `worker.js` | Runs pandoc without holding up the page |
 | `readable-keys.lua` | Gives Zotero sources readable citation keys. A copy of the one in [apaquarto](https://github.com/wjschne/apaquarto). |
+| `word-citations.lua` | Turns typed citations into working ones, with the sources in a .bib file, and reports the ones it is not sure of |
 | `word-floats.lua` | Gives tables and pictures their titles, notes, and labels, and links the text to them |
 | `word-import.lua` | Finds the title, abstract, and keywords, and counts what is left to do by hand |
 

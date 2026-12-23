@@ -19,6 +19,7 @@
   let worker, count = 0, turn = 0;
   const waiting = {};
   let paper = null; // { bib, media } of the last paper converted
+  let chosen = null, typed = null; // the Word file and the .bib file
 
   const fail = (why) => {
     for (const id in waiting) {
@@ -170,10 +171,15 @@
         throw new Error("This does not look like a Word document. If it has a password, take that off in Word first.");
       }
       say("Getting the converter (about 16 MB, the first time only)…");
-      const filters = ["readable-keys.lua", "word-floats.lua", "word-import.lua"];
+      const filters = ["readable-keys.lua", "word-citations.lua",
+        "word-floats.lua", "word-import.lua"];
+      const sources = typed && await typed.text();
       const scripts = await Promise.all(
         filters.map(async (name) => [name, await fetchFile(name)]));
-      const files = () => ({ "paper.docx": file, ...Object.fromEntries(scripts) });
+      const files = () => ({
+        "paper.docx": file, ...Object.fromEntries(scripts),
+        ...(sources !== null && { "typed.bib": new Blob([sources]) }),
+      });
       const reader = { from: "docx+citations", "input-files": ["paper.docx"] };
       const text = await pandoc({
         ...reader, to: "markdown", wrap: "none", "output-file": "paper.qmd",
@@ -194,13 +200,18 @@
         console.warn("apa7maker could not look for comments:", e);
       }
 
-      let bib = null;
-      if (found.citations > 0) {
+      // The .bib file that was given, if there was anything in it, and then
+      // the sources cited with Zotero that are not in it
+      const cites = found.typed;
+      const given = cites.sources > 0 ? sources.trimEnd() + "\n" : null;
+      let bib = given;
+      if (cites.live > 0 && (!given || cites.live_sources > 0)) {
         const refs = await pandoc({
           ...reader, to: "biblatex", standalone: true,
-          "output-file": "references.bib", filters: ["readable-keys.lua"],
+          "output-file": "references.bib", filters: filters.slice(0, 2),
         }, files());
-        bib = refs.files["references.bib"] && await refs.files["references.bib"].text();
+        const live = refs.files["references.bib"] && await refs.files["references.bib"].text();
+        bib = [given, live].filter(Boolean).join("\n") || null;
       }
       const media = text.files["media.zip"]
         ? readZip(new Uint8Array(await text.files["media.zip"].arrayBuffer())) : null;
@@ -211,7 +222,8 @@
         name: file.name,
         body: whole.slice(note[0].length),
         found: JSON.stringify(found),
-        sources: bib ? (bib.match(/^@/gm) || []).length : 0,
+        sources: (cites.sources || 0)
+          + (bib && bib !== given ? (bib.slice(given ? given.length : 0).match(/^@/gm) || []).length : 0),
         pictures: media ? media.names.length : 0,
       }, { priority: "event" });
       say("");
@@ -222,7 +234,22 @@
 
   document.addEventListener("change", (e) => {
     if (!e.target.matches?.("#wordbox input[type=file]")) return;
-    if (e.target.files.length) convertPaper(e.target.files[0]);
+    const file = e.target.files[0];
+    if (e.target.matches("[data-file=bib]")) {
+      if (file && !/\.bib$/i.test(file.name)) {
+        e.target.value = "";
+        typed = null;
+        say("Choose a .bib file. In Zotero, right-click your collection, choose Export Collection, and pick BibTeX.", "danger");
+        return;
+      }
+      typed = file || null;
+      // Its citations are looked up again with the file that is there now
+      if (chosen) convertPaper(chosen);
+      else say("");
+    } else if (file) {
+      chosen = file;
+      convertPaper(file);
+    }
   });
 
   // ---- the download ----
