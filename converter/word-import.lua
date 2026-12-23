@@ -7,7 +7,8 @@
 --
 -- What it found goes back to the app as JSON, in a comment on the first line
 -- of the document, which www/word-import.js reads and takes off again. It
--- runs after readable-keys.lua and is no part of the apaquarto extension.
+-- runs after readable-keys.lua and word-floats.lua, and is no part of the
+-- apaquarto extension.
 --
 -- It is careful in one direction: what it is not sure of it leaves in the
 -- text, since a line too many is seen and a line lost is not.
@@ -109,6 +110,17 @@ function Pandoc(doc)
           and x.t ~= "Span"
       end) == 0
   end)
+  -- A list of tables or figures that was typed goes with its heading
+  local listing = false
+  blocks = without(blocks, function(block)
+    local text = text_of(block)
+    if plain(text) == "list of tables" or plain(text) == "list of figures" then
+      listing = true
+      return false
+    end
+    listing = listing and block.t == "Para" and float_title(text) ~= nil
+    return listing
+  end)
   blocks = without(blocks, function(block, i)
     local after = blocks[i + 1]
     return block.t == "Header" and contents_titles[plain(text_of(block))]
@@ -200,7 +212,12 @@ function Pandoc(doc)
   -- The citations, and the place of the reference list -------------------------
   found.citations = 0
   blocks:walk { Cite = function(cite)
-    found.citations = found.citations + #cite.citations
+    for _, citation in ipairs(cite.citations) do
+      -- word-floats.lua has made the mentions of tables and figures into these
+      if not citation.id:find("^tbl%-") and not citation.id:find("^fig%-") then
+        found.citations = found.citations + 1
+      end
+    end
   end }
   local refs, appendix
   for i, block in ipairs(blocks) do
@@ -230,6 +247,14 @@ function Pandoc(doc)
 
   -- What is left to do by hand ---------------------------------------------------
   found.tables, found.figures, found.typed_citations, found.mentions = 0, 0, 0, 0
+  -- The ones word-floats.lua gave their titles, which only want checking
+  found.titled = pandoc.List({})
+  for _, block in ipairs(blocks) do
+    local label = block.t == "Div" and block.identifier:find("^tbl%-") and block.identifier
+      or block.t == "RawBlock" and block.text:match("{#(fig%-[%w%-]+)")
+    if label then found.titled:insert(label) end
+    if label and block.t == "Div" then found.tables = found.tables - 1 end
+  end
   found.bold_headings = pandoc.List({})
   found.chapters, found.appendices = pandoc.List({}), pandoc.List({})
   blocks:walk {

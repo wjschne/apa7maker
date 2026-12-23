@@ -831,10 +831,17 @@ word_todo <- function(found, sources = 0) {
     if (has("bold_headings"))
       paste0("Turn bold lines that are really headings into headings, with ## in front: ",
              few("bold_headings"), "."),
+    # The tables and pictures word-floats.lua found the title of
+    if (has("titled"))
+      paste0("Check the titles, notes, and labels given to ",
+             of(length(found[["titled"]]), "table or picture", "tables and pictures"),
+             "."),
     if (n("tables") > 0)
-      paste0("Give ", of(n("tables"), "table"), " a label, a title, and a note."),
+      paste0("Give ", of(n("tables"), "table"),
+             " a label, a title, and a note, if it needs them. No title was found."),
     if (n("figures") > 0)
-      paste0("Give ", of(n("figures"), "picture"), " a label, a title, and a note."),
+      paste0("Give ", of(n("figures"), "picture"),
+             " a label, a title, and a note, if it needs them. No title was found."),
     if (n("charts") > 0)
       paste0("Add ", of(n("charts"), "chart"),
              " made in Word, which could not be converted. In Word, copy each chart and paste it as a picture."),
@@ -953,7 +960,8 @@ ui <- page_fluid(
             " a Quarto document. The title, abstract, and keywords go in",
             " their boxes, and the text goes on the Document Body tab, in",
             " place of what is there now. Citations made with Zotero become",
-            " working citations."
+            " working citations, and tables and figures titled in APA style",
+            " get their titles, notes, and labels."
           ),
           tags$input(
             type = "file",

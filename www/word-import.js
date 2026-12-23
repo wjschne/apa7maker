@@ -170,16 +170,15 @@
         throw new Error("This does not look like a Word document. If it has a password, take that off in Word first.");
       }
       say("Getting the converter (about 16 MB, the first time only)…");
-      const [keys, filter] = await Promise.all(
-        ["readable-keys.lua", "word-import.lua"].map(fetchFile));
-      const files = () => ({
-        "paper.docx": file, "readable-keys.lua": keys, "word-import.lua": filter,
-      });
+      const filters = ["readable-keys.lua", "word-floats.lua", "word-import.lua"];
+      const scripts = await Promise.all(
+        filters.map(async (name) => [name, await fetchFile(name)]));
+      const files = () => ({ "paper.docx": file, ...Object.fromEntries(scripts) });
       const reader = { from: "docx+citations", "input-files": ["paper.docx"] };
       const text = await pandoc({
         ...reader, to: "markdown", wrap: "none", "output-file": "paper.qmd",
         "extract-media": "media.zip",
-        filters: ["readable-keys.lua", "word-import.lua"],
+        filters,
       }, files(), () => current() && say("Converting your paper…"));
       const whole = text.files["paper.qmd"] && await text.files["paper.qmd"].text();
       const note = whole && whole.match(/^<!--apa7maker (.*)-->\s*/);
