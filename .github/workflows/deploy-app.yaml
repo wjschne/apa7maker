@@ -58,7 +58,9 @@ jobs:
           # list in shinylive:::read_app_files is fixed. So the app is staged
           # in a directory of its own first, without the files that are here
           # for whoever works on the app rather than for whoever reads it.
-          not_the_app <- c("dev", "apa7maker.Rproj")
+          # converter/ is left out as well, and copied beside the app below:
+          # it is large, and only wanted by someone converting a Word paper.
+          not_the_app <- c("dev", "converter", "apa7maker.Rproj")
           stage <- file.path(tempdir(), "app")
           unlink(stage, recursive = TRUE)
           dir.create(stage)
@@ -89,6 +91,11 @@ jobs:
           stopifnot(all(file.copy(file.path("www", icons),
                                   file.path("site", icons),
                                   overwrite = TRUE)))
+
+          # What converts a Word paper, with pandoc itself fetched first.
+          source("dev/get-pandoc.R")
+          stopifnot(file.copy("converter", "site", recursive = TRUE),
+                    file.exists("site/converter/pandoc.wasm"))
 
           # What the browser will download, in the build log, and a stop if
           # anything excluded above reached it anyway.

@@ -784,6 +784,82 @@ downloadButton <- function(...) {
   tag
 }
 
+# The files that convert a Word paper, for a run on your own computer. On the
+# website they sit beside the app rather than in it (see deploy-app.yaml),
+# and www/word-import.js looks for them there.
+if (dir.exists("converter")) {
+  addResourcePath("converter", "converter")
+}
+
+# What is left to do by hand after a Word paper has been converted, as one
+# sentence each. `found` is what converter/word-import.lua counted. Shown
+# under the upload box, and put in the download as to-do.md.
+word_todo <- function(found, sources = 0) {
+  n <- function(field) {
+    value <- suppressWarnings(as.integer(ornull(found[[field]], 0L)))
+    if (length(value) == 1 && !is.na(value)) value else 0L
+  }
+  # "1 table", "3 tables"
+  of <- function(count, one, many = paste0(one, "s")) {
+    paste(count, if (count == 1) one else many)
+  }
+  # The first few of a list, in quotation marks
+  few <- function(field) {
+    x <- as.character(unlist(found[[field]]))
+    paste0(paste0("\u201c", head(x, 3), "\u201d", collapse = ", "),
+           if (length(x) > 3) paste(", and", length(x) - 3, "more"))
+  }
+  has <- function(field) length(found[[field]]) > 0
+  missing <- c("title", "abstract")[!c(has("title"), has("abstract"))]
+  todo <- c(
+    "Add the authors and their affiliations on the Title and Authors tab. They are not taken from the paper.",
+    if (length(missing) > 0)
+      paste0("Fill in the ", paste(missing, collapse = " and the "),
+             ", which could not be found."),
+    # Word's Subtitle style is used for a subtitle by some and for the
+    # author's name by others, so it is left for the writer to say.
+    if (length(ifempty(found[["subtitle"]])) > 0)
+      paste0("Add \u201c", found[["subtitle"]],
+             "\u201d to the title if it is a subtitle. It was in Word's Subtitle style."),
+    if (n("before_heading") > 0)
+      paste0("Check the start of the Document Body. The text before the first heading (",
+             of(n("before_heading"), "paragraph"),
+             ") may include parts of your title page. Delete those, and keep your introduction."),
+    if (has("chapters"))
+      paste0("Delete typed chapter numbers from headings, such as ", few("chapters"),
+             ". If this is a thesis, choose the thesis mode on the Mode/Output tab, which numbers the chapters."),
+    if (has("bold_headings"))
+      paste0("Turn bold lines that are really headings into headings, with ## in front: ",
+             few("bold_headings"), "."),
+    if (n("tables") > 0)
+      paste0("Give ", of(n("tables"), "table"), " a label, a title, and a note."),
+    if (n("figures") > 0)
+      paste0("Give ", of(n("figures"), "picture"), " a label, a title, and a note."),
+    if (n("charts") > 0)
+      paste0("Add ", of(n("charts"), "chart"),
+             " made in Word, which could not be converted. In Word, copy each chart and paste it as a picture."),
+    if (n("mentions") > 0)
+      paste0("Replace typed mentions such as \u201cTable 1\u201d with labels such as @tbl-means (about ",
+             n("mentions"), " of them)."),
+    if (n("typed_citations") > 0)
+      paste0("Replace typed citations such as (Austen, 1990) with citation keys (about ",
+             n("typed_citations"), " of them)."),
+    if (isTRUE(found[["typed_references"]]))
+      if (sources > 0)
+        "Delete the old reference list, and put ::: {#refs} and ::: on two lines where it was. The new list is made from references.bib."
+      else
+        "Put your sources in a .bib file, and then delete the typed reference list.",
+    if (has("appendices"))
+      paste0("Rewrite appendix headings such as ", few("appendices"),
+             " as the appendix's own title with a label, such as # Interview Questions {#apx-interview}."),
+    if (isTRUE(found[["comments"]]))
+      "Read the comments in the Word file. They do not come over.",
+    if (isTRUE(found[["changes"]]))
+      "Check the tracked changes in the Word file. All of them were accepted."
+  )
+  todo
+}
+
 my_css <- tags$head(tags$style(
   HTML(
     ".btn-left {margin-left: 15px}
@@ -862,6 +938,40 @@ ui <- page_fluid(
     nav_panel(
       title = "Title and Authors",
       fileInput(inputId = "importqmd", "Import file (optional)", accept = ".qmd"),
+      ## a paper written in Word ----
+      #
+      # The file input has no id, which is how Shiny knows to leave it alone:
+      # www/word-import.js converts the file in the browser, and R is sent
+      # only the text.
+      panel(
+        heading = "Start from a Word Paper (Optional)",
+        status = "primary",
+        tags$div(
+          id = "wordbox",
+          p(
+            "Already have a paper in Word? Choose it here to turn it into",
+            " a Quarto document. The title, abstract, and keywords go in",
+            " their boxes, and the text goes on the Document Body tab, in",
+            " place of what is there now. Citations made with Zotero become",
+            " working citations."
+          ),
+          tags$input(
+            type = "file",
+            class = "form-control",
+            accept = ".docx",
+            `aria-label` = "Word paper"
+          ),
+          tags$small(
+            class = "text-muted",
+            "Your paper stays on your computer: it is converted in your",
+            " browser and not sent anywhere. Accept or reject tracked",
+            " changes first. Any that are left are accepted for you."
+          ),
+          tags$div(id = "wordstatus", role = "status")
+        ),
+        uiOutput("wordresult")
+      ),
+      tags$script(src = "word-import.js"),
       panel(
         heading = "Title",
         status = "primary",
@@ -2322,6 +2432,9 @@ server <- function(input, output, session) {
   # The front matter of the last file imported, kept whole so that the
   # fields the app has no box for can be written back out with the rest.
   r_frontmatter <- reactiveVal(NULL)
+  # What is left to do by hand in the Word paper last converted, or NULL when
+  # the document did not come from one.
+  r_word <- reactiveVal(NULL)
   
   # gd_author ----
   output$gd_author <- renderDatagrid2({
@@ -2686,6 +2799,94 @@ server <- function(input, output, session) {
     updateTextAreaInput(session = session,
                         inputId = "body",
                         value = "")
+    r_word(NULL)
+  })
+  
+  # a paper from Word ----
+  observeEvent(input$wordpaper, {
+    paper <- input$wordpaper
+    found <- jsonlite::fromJSON(paper$found)
+    sources <- as.integer(ornull(paper$sources, 0L))
+    
+    # Only what was found is put in a box, so that nothing typed is lost to
+    # a blank. What the paper before this one put there is another matter: it
+    # is taken out again, unless it has been changed since.
+    before <- r_word()
+    if (!is.null(before)) {
+      if (identical(input$title, before$title)) {
+        updateTextInput(session, "title", value = "")
+      }
+      if (identical(input$abstract, before$abstract)) {
+        updateTextAreaInput(session, "abstract", value = "")
+      }
+      if (length(before$keywords) > 0 &&
+          setequal(input$keywords, before$keywords)) {
+        updateSelectizeInput(session, "keywords",
+                             choices = character(0), selected = character(0))
+      }
+      if (before$sources > 0 && sources == 0) {
+        files <- setdiff(input$bibliography, "references.bib")
+        updateSelectizeInput(session, "bibliography",
+                             choices = files, selected = files)
+      }
+    }
+    title <- ifempty(found$title)
+    if (length(title) > 0) {
+      updateTextInput(session, "title", value = title)
+    }
+    if (length(ifempty(found$abstract)) > 0) {
+      updateTextAreaInput(session, "abstract", value = found$abstract)
+    }
+    if (length(found$keywords) > 0) {
+      updateSelectizeInput(session, "keywords",
+                           choices = found$keywords,
+                           selected = found$keywords)
+    }
+    if (sources > 0) {
+      files <- union(input$bibliography, "references.bib")
+      updateSelectizeInput(session, "bibliography",
+                           choices = files, selected = files)
+    }
+    updateTextAreaInput(session, "body", value = paper$body)
+    r_word(list(
+      name = paper$name,
+      title = title,
+      abstract = found$abstract,
+      keywords = found$keywords,
+      sources = sources,
+      pictures = as.integer(ornull(paper$pictures, 0L)),
+      todo = word_todo(found, sources)
+    ))
+  })
+  
+  # Another document takes the place of the one from Word.
+  observeEvent(input$importqmd, r_word(NULL))
+  
+  output$wordresult <- renderUI({
+    word <- req(r_word())
+    count <- function(n, one) paste0(n, " ", one, if (n != 1) "s")
+    tags$div(
+      class = "alert alert-success mt-2",
+      tags$strong(paste0("Converted ", word$name, ".")),
+      tags$p(paste0(
+        "Found ", count(word$sources, "source"), " cited with Zotero and ",
+        count(word$pictures, "picture"), ".",
+        if (length(word$title) > 0)
+          " Please check the title and abstract, which were taken from the paper."
+      )),
+      tags$p(
+        "When you are ready, go to the Make Document tab, click Update, and",
+        " then Download .zip."
+      ),
+      tags$strong("Left to do by hand"),
+      tags$ul(lapply(word$todo, tags$li)),
+      tags$a(
+        "How to do each of these",
+        href = "https://wjschne.github.io/apaquarto/convert.html",
+        rel = "noopener noreferrer",
+        target = "_blank"
+      )
+    )
   })
   
   # One affiliation, as the fields quarto reads. Anything the row does not
@@ -3341,8 +3542,39 @@ server <- function(input, output, session) {
     
     doc_yaml <- paste0("---\n", trimws(doc_yaml), "\n---\n\n", document_text)
     
+    # A paper from Word has pictures and references to go with it, which the
+    # page is holding, so it is offered as one .zip.
+    word <- r_word()
+    if (!is.null(word)) {
+      session$sendCustomMessage("worddocument", list(
+        qmd = doc_yaml,
+        todo = paste0(
+          "# Left to do by hand\n\n",
+          "How to do each of these: <https://wjschne.github.io/apaquarto/convert.html>\n\n",
+          paste0("- [ ] ", word$todo, "\n", collapse = "")
+        )
+      ))
+    }
+    
     output$makedocument <- renderUI(
       tags$div(
+        if (!is.null(word)) {
+          tagList(
+            # www/word-import.js answers this one
+            tags$button(
+              id = "downloadword",
+              type = "button",
+              class = "btn btn-primary mb-2",
+              icon("download"),
+              "Download .zip"
+            ),
+            p(
+              "The .zip has paper.qmd, its references and pictures if it has",
+              " any, and a list of what is left to do. Unzip it into your",
+              " project folder, and keep the files together."
+            )
+          )
+        },
         style = "border: 1px solid #ccc; border-radius: 8px; padding: 10px; background-color: #f9f9f9;",
         rclipButton(
           inputId = "copythis",

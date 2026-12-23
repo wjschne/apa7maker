@@ -2,3 +2,5 @@
 .Rhistory
 .RData
 .Ruserdata
+# Fetched by dev/get-pandoc.R
+converter/pandoc.wasm
